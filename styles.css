@@ -1,0 +1,425 @@
+/* Пастельный стиль с темами. Тема — атрибут data-theme на <html> (b1…b6), по умолчанию b1.
+   У каждой темы фон, акцент, градиент карточки цикла и три тона секций:
+   --tN-bg — заливка карточки, --tN — выбранные чипы и кнопки, --tN-ink — заголовок секции.
+   Тёмный режим общий для всех тем: тона подмешиваются к тёмному фону. */
+
+[data-theme="b1"] { /* Клубника и фисташка */
+  --bg: #fff8f5; --text: #2e2528; --muted: #9a8d90; --accent: #e0567d;
+  --cy-a: #ffd9e2; --cy-b: #e4f1d3;
+  --t1-bg: #ffe3e8; --t1: #ef6a8c; --t1-ink: #c94f72;
+  --t2-bg: #e6f2da; --t2: #78a855; --t2-ink: #5b8a3c;
+  --t3-bg: #fff0c4; --t3: #e0a532; --t3-ink: #b07f1c;
+}
+[data-theme="b2"] { /* Персик и лаванда */
+  --bg: #fff7f2; --text: #2c2433; --muted: #998f9e; --accent: #e9774a;
+  --cy-a: #ffe0cf; --cy-b: #e8e0ff;
+  --t1-bg: #ffe4d6; --t1: #f0855a; --t1-ink: #c9643b;
+  --t2-bg: #ece6ff; --t2: #8a77e4; --t2-ink: #6b58c8;
+  --t3-bg: #e1efff; --t3: #5a98de; --t3-ink: #3f78bd;
+}
+[data-theme="b3"] { /* Мята и коралл */
+  --bg: #f5fbf8; --text: #22302b; --muted: #85968f; --accent: #ee6a52;
+  --cy-a: #d6f2e6; --cy-b: #ffe0d9;
+  --t1-bg: #ffe2dc; --t1: #f0705a; --t1-ink: #c8513d;
+  --t2-bg: #d9f3e7; --t2: #36a880; --t2-ink: #24866a;
+  --t3-bg: #f1e5f8; --t3: #a46ac8; --t3-ink: #8550a8;
+}
+[data-theme="b4"] { /* Черничный йогурт */
+  --bg: #f8f6fc; --text: #272236; --muted: #938ca4; --accent: #c64b8c;
+  --cy-a: #e1d9f8; --cy-b: #f9dbea;
+  --t1-bg: #f7dcea; --t1: #c9508e; --t1-ink: #a33a70;
+  --t2-bg: #dde3fa; --t2: #5a6fd6; --t2-ink: #4255b5;
+  --t3-bg: #fde7d5; --t3: #e3864a; --t3-ink: #b9662f;
+}
+[data-theme="b5"] { /* Малиновый лимонад */
+  --bg: #fffcf2; --text: #2d2a22; --muted: #9a9480; --accent: #e9507f;
+  --cy-a: #fff0b0; --cy-b: #ffd8e5;
+  --t1-bg: #ffdfe9; --t1: #ec5888; --t1-ink: #c43c68;
+  --t2-bg: #fff2bd; --t2: #d49c00; --t2-ink: #9e7400;
+  --t3-bg: #d5f2ef; --t3: #2aa39b; --t3-ink: #1a807a;
+}
+[data-theme="b6"] { /* Сакура и шалфей */
+  --bg: #fbf8f4; --text: #2b2826; --muted: #968e88; --accent: #d4657f;
+  --cy-a: #f9dbe2; --cy-b: #e1ece0;
+  --t1-bg: #fbe0e6; --t1: #d96c86; --t1-ink: #b44f68;
+  --t2-bg: #e1ece0; --t2: #6b9867; --t2-ink: #4f7a4b;
+  --t3-bg: #f3e6d6; --t3: #b8834f; --t3-ink: #936336;
+}
+
+[data-theme] {
+  --ring-soft: color-mix(in srgb, var(--text) 5%, var(--card));
+  --ring-thin: color-mix(in srgb, var(--text) 10%, transparent);
+  --ring-progress: color-mix(in srgb, var(--text) 30%, transparent);
+  --ring-passed: color-mix(in srgb, var(--text) 16%, var(--card));
+}
+
+:root {
+  --card: #ffffff;
+  --soft: rgba(255, 255, 255, 0.8); /* чипы и поля на тонированных карточках */
+  --radius: 20px;
+  color-scheme: light dark;
+}
+
+/* Тёмный режим: тот же характер темы, но тона приглушены на тёмном фоне. */
+@media (prefers-color-scheme: dark) {
+  [data-theme] {
+    --base: #1c1a1f;
+    --bg: #121014;
+    --card: var(--base);
+    --text: #f3eef0;
+    --muted: #9d959e;
+    --soft: rgba(255, 255, 255, 0.09);
+    --cy-a: color-mix(in srgb, var(--t1) 38%, var(--base));
+    --cy-b: color-mix(in srgb, var(--t2) 32%, var(--base));
+    --t1-bg: color-mix(in srgb, var(--t1) 20%, var(--base));
+    --t2-bg: color-mix(in srgb, var(--t2) 20%, var(--base));
+    --t3-bg: color-mix(in srgb, var(--t3) 20%, var(--base));
+    --t1-ink: color-mix(in srgb, var(--t1) 65%, white);
+    --t2-ink: color-mix(in srgb, var(--t2) 65%, white);
+    --t3-ink: color-mix(in srgb, var(--t3) 65%, white);
+    --accent: color-mix(in srgb, var(--t1) 70%, white);
+    --ring-soft: color-mix(in srgb, white 6%, var(--base));
+    --ring-thin: rgba(255, 255, 255, 0.16);
+    --ring-passed: color-mix(in srgb, white 22%, var(--base));
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; padding: 0; }
+button:disabled { opacity: 0.3; cursor: default; }
+
+main {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 96px);
+}
+
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+
+/* ---- шапка ---- */
+.top { display: flex; align-items: center; justify-content: space-between; padding: 6px 2px 12px; }
+.top-title { font-size: 28px; font-weight: 700; letter-spacing: -0.4px; }
+.link-inline { color: var(--accent); font-size: 14px; }
+.icon-btn {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  color: var(--text);
+  background: var(--card);
+}
+.icon-btn svg { width: 22px; height: 22px; }
+.icon-btn.small { width: 30px; height: 30px; font-size: 14px; color: var(--muted); background: var(--bg); }
+.center { text-align: center; }
+
+/* ---- ячейка даты в стиле Flo: неделя и календарь ---- */
+.day-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 2px; }
+.day-cell:disabled { opacity: 1; cursor: default; }
+.day-cell .num {
+  position: relative;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 17px;
+}
+.day-cell .cd { position: absolute; top: -5px; left: -4px; font-size: 10px; color: var(--muted); line-height: 1; }
+.day-cell .cd.badge {
+  top: -6px; left: -6px;
+  min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 9px;
+  display: grid; place-items: center;
+  background: var(--t1); color: #fff;
+  font-weight: 700;
+  border: 1.5px solid var(--card);
+}
+.day-cell.period .num { background: var(--t1); color: #fff; }
+.day-cell.period.auto .num { background: color-mix(in srgb, var(--t1) 60%, var(--card)); }
+.day-cell.predicted .num { border: 2px dotted var(--t1); color: var(--t1); }
+.day-cell.fertile .num { color: var(--t2); font-weight: 600; }
+.day-cell.ovulation .num { border: 2px dotted var(--t2); color: var(--t2); font-weight: 600; }
+.day-cell.ovulation .cd.badge { background: var(--t2); }
+.day-cell.today .num { font-weight: 800; }
+/* В календаре сегодня — серый кружок; в неделе так выделяется выбранный день, а сегодня подписано сверху. */
+.cal-grid .day-cell.today:not(.period, .predicted, .ovulation) .num { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.day-cell.future:not(.predicted, .ovulation, .fertile) .num { color: var(--muted); }
+.day-cell .mark { display: block; height: 10px; width: 10px; }
+.day-cell .mark.dot::after { content: ""; display: block; width: 6px; height: 6px; margin: 2px auto; border-radius: 50%; background: color-mix(in srgb, var(--text) 25%, transparent); }
+.day-cell .mark.heart { color: var(--t1); }
+.day-cell .mark svg, .sw.heart svg { display: block; width: 100%; height: 100%; }
+
+.week {
+  display: grid;
+  grid-template-columns: 18px repeat(7, 1fr) 18px;
+  align-items: end;
+  margin: 0 -8px 8px;
+}
+.wk-nav { height: 44px; margin-bottom: 12px; font-size: 22px; color: var(--muted); }
+.wd-name { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 9px; }
+.wd .cd { left: -9px; font-weight: 500; }
+.wd .cd.badge { left: -10px; }
+.wd.selected .num { background: color-mix(in srgb, var(--text) 10%, transparent); font-weight: 700; }
+.wd.selected:is(.period, .predicted, .ovulation) .num { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 45%, transparent); }
+
+/* ---- круг цикла в духе Clue ---- */
+.hero { margin: 0 0 14px; }
+.ring-wrap { position: relative; width: min(340px, 90vw); aspect-ratio: 1; margin: 0 auto; }
+.ring { display: block; width: 100%; height: 100%; }
+.ring-text {
+  position: absolute; inset: 18%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px;
+  text-align: center;
+}
+.rt-date { font-size: 13px; font-weight: 600; color: var(--muted); }
+.rt-main { font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: -0.3px; }
+.rt-sub { font-size: 13px; color: var(--muted); }
+.hero-next { margin: 4px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
+.ring-day {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: var(--card);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
+  line-height: 1;
+}
+.ring-day span { font-size: 9px; color: var(--muted); }
+.ring-day b { font-size: 17px; margin-top: 2px; }
+
+/* ---- карточки: белые, цвет секции — у чипов ---- */
+.card {
+  --chip-bg: var(--bg);
+  --on: var(--accent);
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.card.tone-1 { --chip-bg: var(--t1-bg); --on: var(--t1); }
+.card.tone-2 { --chip-bg: var(--t2-bg); --on: var(--t2); }
+.card.tone-3 { --chip-bg: var(--t3-bg); --on: var(--t3); }
+.card h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; }
+.label { font-size: 14px; color: var(--muted); margin: 16px 0 8px; }
+
+/* ---- чипы с иконкой в кружке, как у Flo ---- */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--chip-bg, var(--bg));
+  font-size: 15px;
+  transition: background 0.15s, color 0.15s;
+}
+.chip:has(.ci) { padding: 4px 14px 4px 4px; }
+.ci {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(255, 255, 255, 0.75);
+  font-size: 17px;
+  line-height: 1;
+}
+.chip.on { background: var(--on); color: #fff; }
+.chip.on .ci { background: rgba(255, 255, 255, 0.9); }
+.chip.static { cursor: default; }
+.chip .share { font-size: 13px; color: var(--muted); }
+.chip.small { padding: 5px 11px; font-size: 14px; }
+@media (prefers-color-scheme: dark) {
+  .ci { background: rgba(255, 255, 255, 0.1); }
+  .chip.on .ci { background: rgba(255, 255, 255, 0.25); }
+}
+
+/* ---- сегменты ---- */
+.seg { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--chip-bg, var(--bg)); }
+.seg button {
+  flex: 1;
+  padding: 6px 2px;
+  border-radius: 999px;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seg button.on { background: var(--on); color: #fff; font-weight: 600; }
+.seg[data-seg="w-type"] { flex-wrap: wrap; border-radius: 18px; }
+.seg[data-seg="w-type"] button { flex: 1 0 30%; }
+
+/* ---- вода ---- */
+.water {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.water span { flex: 1; }
+.water b { min-width: 22px; text-align: center; font-size: 19px; }
+.round {
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  background: var(--chip-bg, var(--bg));
+  color: var(--on);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* ---- списки ---- */
+.list { list-style: none; margin: 0; padding: 0; }
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  font-size: 15px;
+}
+.row:last-child { border-bottom: 0; }
+
+/* ---- кнопки ---- */
+.btn {
+  display: block;
+  width: 100%;
+  padding: 11px;
+  border-radius: 14px;
+  background: var(--on);
+  color: #fff;
+  font-weight: 600;
+  font-size: 16px;
+}
+.btn.ghost { background: var(--chip-bg, var(--card)); color: var(--text); }
+.btn.add { margin-top: 6px; }
+.stack { display: grid; gap: 8px; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+
+/* ---- форма тренировки ---- */
+.workout-form { margin-top: 8px; }
+.minutes { display: flex; align-items: center; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.minutes input {
+  width: 64px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--chip-bg, var(--bg));
+  text-align: center;
+}
+
+textarea {
+  width: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 10px 12px;
+  resize: vertical;
+  font-size: 16px; /* меньше 16px — iOS зумит страницу при фокусе */
+}
+input[type="number"] { font-size: 16px; }
+textarea:focus, input:focus { outline: 2px solid var(--on); outline-offset: -2px; }
+
+/* ---- выбор темы ---- */
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.theme-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg); /* у кнопки свой data-theme, поэтому это фон её темы */
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+}
+.theme-opt.on { box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+.theme-opt .dots { display: flex; gap: 4px; }
+.theme-opt .dots i { width: 16px; height: 16px; border-radius: 50%; }
+
+/* ---- календарь: лента месяцев ---- */
+.cal-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -16px 10px;
+  padding: calc(env(safe-area-inset-top) + 4px) 32px 8px;
+  background: var(--bg);
+}
+.cal-sticky .legend { margin-top: 6px; }
+.month h2 { font-size: 17px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-grid.wd div { text-align: center; font-size: 12px; color: var(--muted); padding-bottom: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 6px; display: inline-block; }
+.sw.period { background: var(--t1); }
+.sw.predicted { border: 2px dotted var(--t1); }
+.sw.fertile { background: var(--t2); width: 8px; height: 8px; margin: 2px; }
+.sw.ovulation { border: 2px dotted var(--t2); }
+.sw.heart { width: 12px; height: 12px; color: var(--t1); border-radius: 0; }
+
+.steps { margin: 0; padding-left: 20px; font-size: 15px; }
+.steps li { margin-bottom: 6px; }
+
+/* ---- таббар ---- */
+.tabbar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+}
+.tabbar button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 16px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tabbar .ti { font-size: 19px; line-height: 1.2; }
+.tabbar button.active { color: var(--accent); background: var(--t1-bg); }
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 76px);
+  transform: translateX(-50%);
+  background: rgba(40, 32, 36, 0.92);
+  color: #fff;
+  padding: 10px 16px;
+  border-radius: 14px;
+  font-size: 15px;
+  max-width: 90vw;
+}
+
+.ci svg { width: 24px; height: 24px; }
+
+/* ---- свои варианты ---- */
+.custom-form { display: flex; gap: 8px; margin: 14px 0 10px; }
+.custom-form input { border: 0; border-radius: 12px; background: var(--bg); padding: 10px 12px; font-size: 16px; min-width: 0; }
+.custom-form #c-label { flex: 1; }
+.c-icon { width: 58px; text-align: center; font-size: 20px; }
+.emoji-pick { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.emoji-pick button { width: 38px; height: 38px; border-radius: 10px; font-size: 20px; background: var(--chip-bg, var(--bg)); }
+.custom-list { margin-top: 12px; }
