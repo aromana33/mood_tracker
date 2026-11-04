@@ -1,0 +1,187 @@
+// Экспорт для аналитики (CSV) и полный бэкап (JSON).
+
+import { addDays, diffDays, today } from './dates.js';
+import { ALL_TAGS, FLOW_IDS } from './schema.js';
+import { phaseOf, stats } from './cycle.js';
+
+export const BACKUP_FORMAT = 'tracker-backup';
+export const BACKUP_VERSION = 1;
+
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  const s = String(v);
+  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function toCSV(header, rows) {
+  return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+}
+
+// Для каждого дня: номер дня цикла, длина этого цикла и сколько дней до следующих месячных.
+// Если следующие месячные уже отмечены, берём фактические значения, иначе — прогноз.
+function cycleInfo(days) {
+  const st = stats(days);
+  const starts = st.periods.map((p) => p.start);
+  return (date) => {
+    let i = -1;
+    for (let k = 0; k < starts.length; k++) if (starts[k] <= date) i = k;
+    if (i < 0) return {};
+    const dayN = diffDays(starts[i], date) + 1;
+    const actualNext = starts[i + 1];
+    const len = actualNext ? diffDays(starts[i], actualNext) : st.cycleLen;
+    const next = actualNext ?? addDays(starts[i], st.cycleLen);
+    return {
+      cycle_index: i + 1,
+      cycle_day: dayN,
+      cycle_length: len,
+      cycle_length_is_actual: actualNext ? 1 : 0,
+      days_to_next_period: diffDays(date, next),
+      phase: phaseOf(dayN, len, st.periodLen),
+    };
+  };
+}
+
+// Одна строка — один день, сплошной диапазон от первой записи до сегодня.
+// Незаполненные дни тоже есть (logged=0), чтобы в анализе не путать «не было» и «не отметила».
+export function daysCSV(days) {
+  const header = [
+    'date', 'logged', 'period', 'is_period', 'period_auto',
+    'cycle_index', 'cycle_day', 'cycle_length', 'cycle_length_is_actual', 'days_to_next_period', 'phase',
+    ...ALL_TAGS.map((t) => t.id),
+    'appetite', 'libido', 'food_amount', 'water_glasses',
+    'workouts_count', 'workout_minutes', 'workout_max_intensity', 'workout_types',
+    'note',
+  ];
+  if (!days.length) return toCSV(header, []);
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  const info = cycleInfo(days);
+  const last = days[days.length - 1].date > today() ? days[days.length - 1].date : today();
+  const rows = [];
+  for (let date = days[0].date; date <= last; date = addDays(date, 1)) {
+    const d = byDate.get(date);
+    const c = info(date);
+    const w = d?.workouts ?? [];
+    rows.push([
+      date, d ? 1 : 0, d?.period ?? '', d ? (FLOW_IDS.includes(d.period) ? 1 : 0) : '', d ? (d.period_auto ? 1 : 0) : '',
+      c.cycle_index, c.cycle_day, c.cycle_length, c.cycle_length_is_actual, c.days_to_next_period, c.phase,
+      ...ALL_TAGS.map((t) => (d ? (d.tags.includes(t.id) ? 1 : 0) : '')),
+      d?.appetite ?? '', d?.libido ?? '', d?.food_amount ?? '', d ? d.water : '',
+      d ? w.length : '', d ? w.reduce((s, x) => s + (Number(x.minutes) || 0), 0) : '',
+      w.length ? Math.max(...w.map((x) => Number(x.intensity) || 0)) : '',
+      [...new Set(w.map((x) => x.type))].join('|'),
+      d?.note ?? '',
+    ]);
+  }
+  return toCSV(header, rows);
+}
+
+export function workoutsCSV(days) {
+  const header = ['date', 'type', 'minutes', 'intensity', 'feel'];
+  const rows = days.flatMap((d) => d.workouts.map((w) => [d.date, w.type, w.minutes, w.intensity, w.feel]));
+  return toCSV(header, rows);
+}
+
+// custom_tags — свои варианты из настроек, чтобы после переноса на другое устройство отметки не потеряли подписи.
+export function backupJSON(days, customTags = []) {
+  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: new Date().toISOString(), custom_tags: customTags, days }, null, 2);
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+// Принимает наш бэкап или просто массив дней. Возвращает массив дней или бросает понятную ошибку.
+export function parseBackup(text) {
+  const data = JSON.parse(text);
+  const days = Array.isArray(data) ? data : data.days;
+  if (!Array.isArray(days)) throw new Error('В файле нет списка дней');
+  for (const d of days) {
+    if (!ISO.test(d?.date ?? '')) throw new Error(`Неверная дата: ${JSON.stringify(d?.date)}`);
+  }
+  return days;
+}
+
+// Месячные длиннее этого не бывают, а цикл — не короче. По этому порогу конец
+// отличается: конец месячных или конец цикла (во втором случае он не нужен).
+const MAX_PERIOD_SPAN = 14;
+
+// Названия колонок, которые понимает импорт (без учёта регистра).
+const COLS = {
+  start: ['start_date', 'начало месячных'],
+  end: ['end_date', 'конец месячных'],
+  sex: ['sex_date', 'дата секса'],
+};
+
+// Дата из ячейки: YYYY-MM-DD строкой или число Excel (дни с 30.12.1899).
+function cellDate(v) {
+  if (typeof v === 'number' && v > 20000 && v < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+  const s = String(v ?? '').trim();
+  return ISO.test(s) ? s : null;
+}
+
+// Разбирает таблицы (листы xlsx или один CSV) в историю: месячные и даты секса.
+// Таблица без нужных колонок пропускается; ошибка — только если не нашлось ничего.
+export function tablesToHistory(tables) {
+  const byStart = new Map();
+  const sex = new Set();
+  for (const rows of tables) {
+    if (!rows.length) continue;
+    const header = rows[0].map((h) => String(h ?? '').trim().toLowerCase());
+    const col = (names) => header.findIndex((h) => names.includes(h));
+    const [startCol, endCol, sexCol] = [col(COLS.start), col(COLS.end), col(COLS.sex)];
+    rows.slice(1).forEach((cells, i) => {
+      if (cells.every((c) => String(c ?? '').trim() === '')) return;
+      if (startCol >= 0) {
+        const start = cellDate(cells[startCol]);
+        if (!start) throw new Error(`Строка ${i + 2}: неверная дата начала «${cells[startCol]}»`);
+        const end = endCol >= 0 ? cellDate(cells[endCol]) : null;
+        const span = end ? diffDays(start, end) + 1 : 0;
+        byStart.set(start, { start, end: span >= 1 && span <= MAX_PERIOD_SPAN ? end : null });
+      }
+      if (sexCol >= 0) {
+        const d = cellDate(cells[sexCol]);
+        if (d) sex.add(d);
+      }
+    });
+  }
+  if (!byStart.size && !sex.size) {
+    throw new Error('Не нашла колонки start_date / «Начало месячных» или sex_date / «Дата секса»');
+  }
+  return {
+    periods: [...byStart.values()].sort((a, b) => (a.start < b.start ? -1 : 1)),
+    sexDates: [...sex].sort(),
+  };
+}
+
+const csvRows = (text) => text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/[,;]/).map((c) => c.trim()));
+
+// Определяет формат файла по содержимому: JSON-бэкап или CSV с историей.
+export function parseImport(text) {
+  const t = text.replace(/^\uFEFF/, '').trimStart();
+  if (t.startsWith('{') || t.startsWith('[')) {
+    const data = JSON.parse(t);
+    return { days: parseBackup(t), custom: Array.isArray(data.custom_tags) ? data.custom_tags : [] };
+  }
+  return tablesToHistory([csvRows(t)]);
+}
+
+// На iPhone в режиме «на экране Домой» обычное скачивание работает ненадёжно,
+// поэтому сначала пробуем системное меню «Поделиться» (→ «Сохранить в Файлы»).
+export async function saveFile(name, content, type) {
+  const file = new File([content], name, { type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
