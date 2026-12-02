@@ -503,3 +503,17 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
   --ring-soft: #e8f0f7; --ring-passed: #a4c5df;
 }
 [hidden] { display: none !important; }
+
+/* Календарь всегда над дневником; недели листаются горизонтальным свайпом. */
+.day-picker { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); padding: 8px 0 4px; margin: 0 0 14px; border-bottom: 1px solid color-mix(in srgb,var(--text) 9%,transparent); }
+.day-picker-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px 12px; font-size: 13px; color: var(--muted); }
+.week-carousel { display: grid; grid-template-columns: 20px minmax(0,1fr) 20px; align-items: center; }
+.week-scroll { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.week-scroll::-webkit-scrollbar { display: none; }
+.week-page { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); scroll-snap-align: start; padding: 3px 0 0; }
+.week-page .day-cell { min-width: 0; }
+.week-page .wd-name { font-size: 11px; margin-bottom: 10px; }
+.week-page .num { width: min(36px,100%); }
+.week-page .wd.selected .num { box-shadow: inset 0 0 0 2px var(--accent); }
+.week-carousel .wk-nav { width: 20px; height: 70px; margin: 0; font-size: 28px; }
+.day-picker + .cycle-subtitle { margin-top: 0; }
