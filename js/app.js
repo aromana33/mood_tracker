@@ -111,27 +111,48 @@ function topBar() {
   </header>`;
 }
 
-// Неделя, в которой выбранный день. Прошлые дни можно выбрать, будущие — только посмотреть прогноз
-// (кроме автоматически продлённых месячных: их можно открыть и отменить).
-function weekStrip(st, fc, byDate) {
+// Горизонтальная лента недель. Листание не меняет выбранный день, тап — меняет.
+function weekPage(monday, st, fc, byDate) {
   const t = today();
-  const monday = addDays(state.date, -((parse(state.date).getDay() + 6) % 7));
-  const cells = WEEK_LETTERS.map((letter, i) => {
-    const date = addDays(monday, i);
+  return `<div class="week-page" data-monday="${monday}">${WEEK_LETTERS.map((letter,i) => {
+    const date = addDays(monday,i);
     const d = byDate.get(date);
-    const { cls, cd, mark } = dateLook(date, d, st, fc, t);
+    const {cls,cd,mark} = dateLook(date,d,st,fc,t);
     if (date === state.date) cls.push('selected');
-    return `<button class="day-cell wd ${cls.join(' ')}" ${date > t && !d ? 'disabled' : `data-act="pick" data-date="${date}"`}>
-      <span class="wd-name">${date === t ? 'сегодня' : letter}</span>
-      <span class="num">${cd}${parse(date).getDate()}</span>${mark}
-    </button>`;
-  }).join('');
-  const canNext = addDays(monday, 7) <= t;
-  return `<div class="week">
-    <button class="wk-nav" data-act="week" data-val="-7" aria-label="Прошлая неделя">‹</button>
-    ${cells}
-    <button class="wk-nav" data-act="week" data-val="7" aria-label="Следующая неделя" ${canNext ? '' : 'disabled'}>›</button>
-  </div>`;
+    return `<button class="day-cell wd ${cls.join(' ')}" aria-label="${human(date)} ${date.slice(0,4)}${date === state.date ? ', выбранный день' : ''}" aria-pressed="${date === state.date}" ${date > t && !d ? 'disabled' : `data-act="pick" data-date="${date}"`}>
+      <span class="wd-name">${date === t ? 'сег.' : letter}</span><span class="num">${cd}${parse(date).getDate()}</span>${mark}</button>`;
+  }).join('')}</div>`;
+}
+function weekStrip(st,fc,byDate) {
+  const monday = addDays(state.date,-((parse(state.date).getDay()+6)%7));
+  return `<section class="day-picker" aria-label="Выбор дня"><div class="day-picker-heading"><span id="week-range">${human(monday)} — ${human(addDays(monday,6))}</span><button class="link-inline" data-act="to-today">Сегодня</button></div><div class="week-carousel">
+    <button class="wk-nav" data-act="scroll-week" data-val="-1" aria-label="Прошлая неделя">‹</button>
+    <div class="week-scroll" aria-label="Недели, прокрутка влево и вправо">${Array.from({length:5},(_,i)=>weekPage(addDays(monday,(i-2)*7),st,fc,byDate)).join('')}</div>
+    <button class="wk-nav" data-act="scroll-week" data-val="1" aria-label="Следующая неделя">›</button></div></section>`;
+}
+function setupWeekStrip(st,fc,byDate) {
+  const strip = view.querySelector('.week-scroll');
+  strip.scrollLeft = strip.clientWidth*2;
+  let frame;
+  const refresh = () => {
+    const width = strip.clientWidth;
+    if (!strip.isConnected || !width) return;
+    const pages = [...strip.children];
+    const index = Math.max(0,Math.min(pages.length-1,Math.round(strip.scrollLeft/width)));
+    const monday = pages[index].dataset.monday;
+    view.querySelector('#week-range').textContent = `${human(monday)} — ${human(addDays(monday,6))}`;
+    // Добавляем недели по мере приближения к краям, не ограничивая историю.
+    if (strip.scrollLeft < width) {
+      const first = pages[0].dataset.monday;
+      const left = strip.scrollLeft;
+      strip.insertAdjacentHTML('afterbegin',Array.from({length:4},(_,i)=>weekPage(addDays(first,(i-4)*7),st,fc,byDate)).join(''));
+      strip.scrollLeft = left+width*4;
+    } else if (strip.scrollLeft > strip.scrollWidth-width*2) {
+      const last = pages[pages.length-1].dataset.monday;
+      strip.insertAdjacentHTML('beforeend',Array.from({length:4},(_,i)=>weekPage(addDays(last,(i+1)*7),st,fc,byDate)).join(''));
+    }
+  };
+  strip.addEventListener('scroll',()=>{ cancelAnimationFrame(frame); frame=requestAnimationFrame(refresh); },{passive:true});
 }
 
 // Круг цикла: одна дорожка. Пройденная часть цикла (с 1-го дня до сегодня) темнее,
@@ -306,14 +327,17 @@ function alcoholBlock(day) {
 }
 function renderToday() {
   const day = db.get(state.date);
-  const st = stats(db.all());
+  const days = db.all();
+  const st = stats(days);
+  const fc = forecast(st,today());
+  const byDate = new Map(days.map(d=>[d.date,d]));
   const pos = position(state.date, st);
   const energyKeys = ['energy_morning','energy_day','energy_evening','sleep_duration_range','sleep_quality','nap_duration_range'];
   const workKeys = ['workload','work_satisfaction'];
   const meds = medicationList(day,state.date).map(m => `${m.name}: ${day.medications[m.id] ? (m.plan == null ? day.medications[m.id].amount ? (isMale() ? 'принял' : 'приняла') : (isMale() ? 'не принимал' : 'не принимала') : `${day.medications[m.id].amount}/${m.plan}`) : 'не отмечено'}`).join(' · ');
   const pain = day.tags.includes('pain_lower_abdomen') ? `<details class="pain-details"><summary>Уточнить ${isMale() ? 'боль в животе' : 'боль внизу живота'} · необязательно</summary><label>Интенсивность (0–10)<input id="pain-intensity" type="number" min="0" max="10" inputmode="numeric" value="${esc(day.symptom_details.pain_lower_abdomen?.intensity ?? '')}" placeholder="Не отмечено"></label><div class="label">Локализация</div><div class="chips">${[['left','Слева'],['right','Справа'],['center','По центру'],['other','Другая']].map(([id,label]) => chip({id,label},day.symptom_details.pain_lower_abdomen?.location === id,'pain-location')).join('')}</div></details>` : '';
   const unknown = day.tags.filter(id => !ALL_TAGS.some(t => t.id === id));
-  view.innerHTML = `${topBar()}<p class="cycle-subtitle">${isMale() ? 'Дневник самочувствия' : pos ? `${pos.dayN}-й день цикла` : 'День цикла пока неизвестен'}</p>${isMale() || settings().cycle_placement === 'inside' ? '' : `<div class="compact-cycle">${hero(st,day)}</div>`}
+  view.innerHTML = `${topBar()}${weekStrip(st,fc,byDate)}<p class="cycle-subtitle">${isMale() ? 'Дневник самочувствия' : pos ? `${pos.dayN}-й день цикла` : 'День цикла пока неизвестен'}</p>${isMale() || settings().cycle_placement === 'inside' ? '' : `<div class="compact-cycle">${hero(st,day)}</div>`}
     ${accordion('medications','Препараты',meds || 'Не заполнено',medsBlock(day),'tone-2')}
     ${accordion('mood','Настроение',groupSummary('mood',day,['mood_score']),field('mood_score',day)+'<div class="label">Эмоции и поведение</div>'+tagChips('mood',day),'tone-3')}
     ${accordion('energy','Энергия и сон',[groupSummary('energy',day,energyKeys),day.sleep_bedtime ? `${variantLabel('Легла')}: ${day.sleep_bedtime}` : '',day.sleep_wake_time ? `${variantLabel('Встала')}: ${day.sleep_wake_time}` : ''].filter(Boolean).join(' · '),['energy_morning','energy_day','energy_evening'].map(k => field(k,day)).join('')+sleepTimeFields(day)+['sleep_duration_range','sleep_quality'].map(k => field(k,day)).join('')+'<div class="label">Особенности сна и энергии</div>'+tagChips('energy',day)+field('nap_duration_range',day))}
@@ -324,6 +348,7 @@ function renderToday() {
     ${accordion('activity','Активность',day.workouts.length ? day.workouts.map(w => `${labelOf(WORKOUT_TYPES,w.type)} · ${w.minutes} мин`).join(' · ') : 'Не заполнено',workoutsBlock(day))}
     ${accordion('rest','Отдых и события',groupSummary('rest',day,['recovery']),tagChips('rest',day)+field('recovery',day),'tone-3')}
     ${accordion('note','Заметка дня',day.note || 'Добавить запись',`<textarea id="note" rows="4" placeholder="Необязательно">${esc(day.note)}</textarea>${unknown.length ? `<p class="muted small">Теги из старых категорий (сохранены):</p><div class="chips">${unknown.map(id => chip({id,label:TAG_LABEL[id] || id},true,'tag')).join('')}</div>` : ''}`)} `;
+  setupWeekStrip(st,fc,byDate);
   for (const id of sectionOrder()) view.append(view.querySelector(`[data-section="${id}"]`));
   view.querySelectorAll('details[data-section]').forEach(el => {
     el.addEventListener('toggle', () => {
@@ -391,6 +416,10 @@ async function periodOff(date) {
 }
 
 const actions = {
+  'scroll-week': el => {
+    const strip=view.querySelector('.week-scroll');
+    strip.scrollBy({left:strip.clientWidth*Number(el.dataset.val),behavior:'smooth'});
+  },
   pick: (el) => selectDate(el.dataset.date),
   week: (el) => {
     const next = addDays(state.date, Number(el.dataset.val));
