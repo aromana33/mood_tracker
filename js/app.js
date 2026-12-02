@@ -1,13 +1,14 @@
+import { isMale, variantLabel, FEMALE_SPECIFIC_TAGS, FIELDS, SECTIONS, sectionOrder, settings, setSettings, configuredMedications, medicationList, medRecord, sleepMinutes } from './journal.js';
 import * as db from './db.js';
 import { addDays, diffDays, human, MONTHS, parse, toISO, today, weekday } from './dates.js';
 import {
   APPETITE, AUTO_PERIOD_DAYS, FLOW_IDS, FOOD_AMOUNT, LIBIDO, PERIOD_FLOW, PERIOD_NORMAL,
-  TAG_GROUPS, WORKOUT_FEEL, WORKOUT_TYPES,
+  TAG_GROUPS, ALL_TAGS, TAG_LABEL, WORKOUT_FEEL, WORKOUT_TYPES,
 } from './schema.js';
 import { dayInfo, fertilityOf, forecast, position, stats } from './cycle.js';
 import { backupJSON, daysCSV, parseImport, saveFile, tablesToHistory, workoutsCSV } from './export.js';
 import { readXlsx } from './xlsx.js';
-import { addCustom, customTags, loadCustom, mergeCustom, removeCustom } from './custom.js';
+import { addCustom, customTags, loadCustom, mergeCustom, removeCustom, updateCustom, moveCustom } from './custom.js';
 
 const view = document.getElementById('view');
 const state = {
@@ -15,14 +16,14 @@ const state = {
   date: today(),
   calBack: 6, // сколько месяцев назад показывает календарь
   workoutForm: null, // черновик новой тренировки, пока форма открыта
+  tagManagerOpen: false,
+  sectionOrderOpen: false,
+  tagFilter: 'mood',
   custom: { group: 'mood', label: '', icon: '' }, // форма «Свои варианты» в настройках
 };
 
-// Быстрый выбор иконки для своего варианта; можно вписать и любой другой эмодзи.
-const EMOJI = ['😌', '😊', '🥰', '😤', '😶', '🥱', '🫠', '🤒', '🤧', '🌡️', '💊', '🧠', '💤', '🌙', '☀️', '🔥', '💧', '🍰', '🥤', '🥦', '🧘‍♀️', '❤️', '✨', '⭐️'];
-
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const labelOf = (list, id) => list.find((x) => x.id === id)?.label ?? id;
+const labelOf = (list, id) => variantLabel(list.find((x) => x.id === id)?.label ?? id);
 const isFlow = (day) => FLOW_IDS.includes(day?.period);
 const SEX_TAGS = ['sex', 'sex_protected', 'sex_unprotected'];
 const hadSex = (day) => !!day?.tags.some((t) => SEX_TAGS.includes(t));
@@ -31,6 +32,11 @@ const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentCo
 // Оформление даты в стиле Flo: класс (месячные, прогноз, овуляция, фертильные дни),
 // номер дня цикла (у месячных, прогноза и овуляции — бейджем) и метка снизу (сердце — секс, точка — есть запись).
 function dateLook(date, d, st, fc, t) {
+  if (isMale()) {
+    const cls = date === t ? ['today'] : [];
+    const mark = hadSex(d) ? `<i class="mark heart">${HEART}</i>` : d ? '<i class="mark dot"></i>' : '<i class="mark"></i>';
+    return { cls, cd:'', mark };
+  }
   const info = dayInfo(date, st, t);
   const cls = [];
   if (isFlow(d)) cls.push('period');
@@ -75,11 +81,11 @@ const ICON = {
 // ---------- Сегодня ----------
 
 // Тона чипов чередуются сверху вниз, чтобы соседние секции различались.
-const GROUP_TONE = { mood: 'tone-3', body: 'tone-2', sex: 'tone-1', food: 'tone-3' };
+const GROUP_TONE = { mood: 'tone-3', body: 'tone-2', sex: 'tone-1', food: 'tone-3', energy: 'tone-2', work: 'tone-3', rest: 'tone-2' };
 const WEEK_LETTERS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 function chip({ id, label, icon }, on, act, extra = '') {
-  return `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-val="${id}" ${extra}>${icon ? `<span class="ci">${icon}</span>` : ''}${esc(label)}</button>`;
+  return `<button class="chip ${on ? 'on' : ''}" data-act="${act}" data-val="${esc(id)}" aria-pressed="${!!on}" ${extra}>${icon ? `<span class="ci">${icon}</span>` : ''}${esc(variantLabel(label))}</button>`;
 }
 
 // Варианты с одним значением на день (аппетит, желание, сколько съела).
@@ -97,8 +103,8 @@ function topBar() {
   const isToday = state.date === today();
   return `<header class="top">
     <div>
-      <div class="top-title">${isToday ? 'Сегодня' : human(state.date)}</div>
-      <div class="muted small">${isToday ? `${human(state.date)}, ` : ''}${weekday(state.date)}
+      <div class="top-title">${isToday ? 'Сегодня, ' + human(state.date) : human(state.date)}</div>
+      <div class="muted small">${weekday(state.date)}
         ${isToday ? '' : ' · <button class="link-inline" data-act="to-today">к сегодня</button>'}</div>
     </div>
     <button class="icon-btn" data-act="open-cal" aria-label="Календарь">${ICON.calendar}</button>
@@ -206,22 +212,6 @@ function periodCard(day) {
   </section>`;
 }
 
-function tagSection(g, day) {
-  const shown = g.tags.filter((t) => !t.hidden || day.tags.includes(t.id));
-  const chips = `<div class="chips">${shown.map((t) => chip(t, day.tags.includes(t.id), 'tag')).join('')}</div>`;
-  let body = chips;
-  if (g.id === 'body') body += `<div class="label">Аппетит</div>${choiceChips('appetite', APPETITE, day.appetite)}`;
-  if (g.id === 'sex') body += `<div class="label">Желание</div>${choiceChips('libido', LIBIDO, day.libido)}`;
-  if (g.id === 'food') {
-    body = `${choiceChips('food_amount', FOOD_AMOUNT, day.food_amount)}<div class="label">Было сегодня</div>${chips}
-      <div class="water"><span>💧 Вода, стаканы</span>
-        <button class="round" data-act="water" data-val="-1" aria-label="Меньше">−</button>
-        <b>${day.water}</b>
-        <button class="round" data-act="water" data-val="1" aria-label="Больше">+</button></div>`;
-  }
-  return `<section class="card ${GROUP_TONE[g.id]}" id="sec-${g.id}"><h2>${g.title}</h2>${body}</section>`;
-}
-
 function workoutsBlock(day) {
   const list = day.workouts
     .map(
@@ -253,27 +243,94 @@ function workoutsBlock(day) {
   return `<ul class="list">${list}</ul>${form}`;
 }
 
+const SECTION_ICONS = {
+  medications: svg('<path d="m9 15 6-6M5 19a5 5 0 0 1 0-7l7-7a5 5 0 0 1 7 7l-7 7a5 5 0 0 1-7 0Z"/>'),
+  mood: svg('<circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M8 9h.01M16 9h.01"/>'),
+  energy: svg('<rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 10v4M7 10v4M11 10v4"/>'),
+  work: svg('<rect x="3" y="7" width="18" height="14" rx="3"/><path d="M8 7V4h8v3M3 12q9 5 18 0M12 12v3"/>'),
+  body: svg('<path d="M20 5c-3-3-6-1-8 1-2-2-5-4-8-1-6 6 8 15 8 15S26 11 20 5Z"/><path d="M4 12h4l2-3 3 6 2-3h5"/>'),
+  sex: svg('<path d="M20 5c-3-3-6-1-8 1-2-2-5-4-8-1-6 6 8 15 8 15S26 11 20 5Z"/>'),
+  food: svg('<path d="M4 3v6q3 4 6 0V3M7 3v18M20 21V3q-7 4-5 10h5"/>'),
+  activity: svg('<path d="M7 5v14M3 8v8M17 5v14M21 8v8M7 12h10"/>'),
+  rest: svg('<circle cx="12" cy="12" r="4"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2"/>'),
+  note: svg('<path d="M16 4H5v17h14V10M8 8h5M8 12h7M8 16h4M16 3l5 5"/>'),
+};
+function field(key, day) {
+  const [title, options] = FIELDS[key];
+  const value = day[key] ?? (key === 'alcohol_amount' && day.tags.includes('food_alcohol') ? 'unknown' : null);
+  return `<div class="label">${variantLabel(title)}</div>${choiceChips(key, options.map(([id,label]) => ({id,label})), value)}`;
+}
+function tagChips(group, day) {
+  const g = TAG_GROUPS.find(g => g.id === group);
+  const shown = g.tags.filter(t => t.id !== 'c_trevozhnost' && t.id !== 'food_alcohol' && (!isMale() || !FEMALE_SPECIFIC_TAGS.has(t.id)) && (isMale() || !t.maleOnly || day.tags.includes(t.id)) && (!t.hidden || day.tags.includes(t.id)));
+  const tags = shown.filter((t,i) => shown.findIndex(x => x.label.toLowerCase() === t.label.toLowerCase()) === i);
+  return `<div class="chips">${tags.map(t => {
+    const aliases = ALL_TAGS.filter(x => x.label.toLowerCase() === t.label.toLowerCase()).map(x => x.id);
+    if (t.id === 'anxiety') aliases.push('c_trevozhnost');
+    const preferred = aliases.find(id => customTags().some(x => x.id === id)) || t.id;
+    return chip({...t,id:preferred,icon: ['mood','energy','work','sex','body'].includes(group) ? '' : t.icon},aliases.some(id => day.tags.includes(id)),'tag',`data-aliases="${esc(aliases.join(','))}"`);
+  }).join('')}</div>`;
+}
+function groupSummary(group, day, keys = []) {
+  const labels = keys.filter(k => day[k] != null).map(k => `${FIELDS[k][0]}: ${variantLabel(FIELDS[k][1].find(([id]) => id === String(day[k]))?.[1] || (k === 'alcohol_amount' ? 'Был алкоголь (старая отметка)' : day[k]))}`);
+  const tags = TAG_GROUPS.find(g => g.id === group)?.tags || [];
+  labels.push(...tags.filter(t => day.tags.includes(t.id) && (!isMale() || !FEMALE_SPECIFIC_TAGS.has(t.id))).map(t => t.id === 'c_trevozhnost' ? 'Тревожность' : t.label));
+  if (group === 'mood' && day.tags.includes('c_trevozhnost')) labels.push('Тревожность');
+  if (group === 'food' && !day.alcohol_amount && day.tags.includes('food_alcohol')) labels.push('Был алкоголь');
+  return [...new Set(labels.map(variantLabel))].join(' · ') || 'Не заполнено';
+}
+function accordion(id, title, summary, body, tone = 'tone-2') {
+  const open = settings().sections[id] ?? id === 'medications';
+  return `<details class="card diary-section ${tone}" data-section="${id}" ${open ? 'open' : ''}>
+    <summary><span class="section-icon">${SECTION_ICONS[id]}</span><span class="section-heading"><span class="section-title">${variantLabel(title)}</span><span class="section-summary">${esc(summary)}</span></span><span class="chevron">⌄</span></summary>
+    <div class="section-body">${body}</div></details>`;
+}
+function medsBlock(day) {
+  return medicationList(day,state.date).map(m => {
+    const record = day.medications[m.id];
+    const n = record?.amount;
+    const attr = `data-id="${esc(m.id)}"`;
+    const button = (label, action, disabled = false) => `<button class="chip" data-act="${action}" ${attr} ${disabled ? 'disabled' : ''}>${esc(variantLabel(label))}</button>`;
+    return `<div class="medication"><div class="med-title"><b>${esc(m.name)}</b><span>${n == null ? 'Не отмечено' : n === 0 ? variantLabel('Не принимала') : m.plan == null ? variantLabel('Приняла') : `${n} / ${m.plan} ${esc(m.unit)}`}</span></div>
+      ${m.plan == null ? `<div class="chips">${button('Приняла','med-taken')}${button('Не принимала','med-no')}</div>` : `<div class="med-progress" role="progressbar" aria-label="${esc(m.name)}" aria-valuemin="0" aria-valuemax="${Math.max(m.plan,n || 0)}" aria-valuenow="${n || 0}"><span style="width:${Math.min(100,((n || 0)/m.plan)*100)}%"></span></div><div class="chips">${button('−','med-minus',n == null || n === 0)}${button('+','med-plus',n >= m.plan)}${n >= m.plan ? '<span class="muted small">План отмечен</span>' : button(`${isMale() ? 'Принял' : 'Приняла'} ${m.plan}`,'med-full')}${button('Не принимала','med-no')}${button('Исправить','med-edit')}</div>`}
+      ${record ? button('Снять отметку','med-clear') : ''}</div>`;
+  }).join('') || '<p class="muted">Нет активных препаратов. Добавь их в настройках.</p>';
+}
+function sleepTimeFields(day) {
+  const minutes = sleepMinutes(day.sleep_bedtime, day.sleep_wake_time);
+  return `<div class="label">Сон прошлой ночью</div><div class="sleep-times"><label>${variantLabel('Легла')}<input type="time" data-day-time="sleep_bedtime" value="${esc(day.sleep_bedtime || '')}"></label><label>${variantLabel('Встала')}<input type="time" data-day-time="sleep_wake_time" value="${esc(day.sleep_wake_time || '')}"></label></div><p class="muted small" id="sleep-total">${minutes == null ? 'Можно указать время или выбрать длительность ниже' : `Между отметками: ${Math.floor(minutes/60)} ч ${minutes%60} мин`}</p>`;
+}
+function alcoholBlock(day) {
+  const selected = day.tags.includes('food_alcohol') || (day.alcohol_amount != null && day.alcohol_amount !== 'none');
+  return `<div class="label">Алкоголь</div><div class="chips">${chip({id:'food_alcohol',label:'Был алкоголь'},selected,'alcohol-toggle')}${chip({id:'none',label:'Не пила'},day.alcohol_amount === 'none','choice','data-field="alcohol_amount"')}</div>${selected ? '<div class="label">Примерно сколько · необязательно</div>'+choiceChips('alcohol_amount',FIELDS.alcohol_amount[1].filter(([id])=>['low','medium','high'].includes(id)).map(([id,label])=>({id,label})),day.alcohol_amount) : ''}`;
+}
 function renderToday() {
-  const days = db.all();
-  const st = stats(days);
-  const fc = forecast(st, today());
-  const byDate = new Map(days.map((d) => [d.date, d]));
   const day = db.get(state.date);
-
-  view.innerHTML = `
-    ${topBar()}
-    ${weekStrip(st, fc, byDate)}
-    ${hero(st, day)}
-    ${periodCard(day)}
-    ${TAG_GROUPS.map((g) => tagSection(g, day)).join('')}
-    <section class="card tone-2">
-      <h2>Тренировки</h2>
-      ${workoutsBlock(day)}
-    </section>
-    <section class="card">
-      <h2>Заметка</h2>
-      <textarea id="note" rows="3" placeholder="Необязательно">${esc(day.note)}</textarea>
-    </section>`;
+  const st = stats(db.all());
+  const pos = position(state.date, st);
+  const energyKeys = ['energy_morning','energy_day','energy_evening','sleep_duration_range','sleep_quality','nap_duration_range'];
+  const workKeys = ['workload','work_satisfaction'];
+  const meds = medicationList(day,state.date).map(m => `${m.name}: ${day.medications[m.id] ? (m.plan == null ? day.medications[m.id].amount ? (isMale() ? 'принял' : 'приняла') : (isMale() ? 'не принимал' : 'не принимала') : `${day.medications[m.id].amount}/${m.plan}`) : 'не отмечено'}`).join(' · ');
+  const pain = day.tags.includes('pain_lower_abdomen') ? `<details class="pain-details"><summary>Уточнить ${isMale() ? 'боль в животе' : 'боль внизу живота'} · необязательно</summary><label>Интенсивность (0–10)<input id="pain-intensity" type="number" min="0" max="10" inputmode="numeric" value="${esc(day.symptom_details.pain_lower_abdomen?.intensity ?? '')}" placeholder="Не отмечено"></label><div class="label">Локализация</div><div class="chips">${[['left','Слева'],['right','Справа'],['center','По центру'],['other','Другая']].map(([id,label]) => chip({id,label},day.symptom_details.pain_lower_abdomen?.location === id,'pain-location')).join('')}</div></details>` : '';
+  const unknown = day.tags.filter(id => !ALL_TAGS.some(t => t.id === id));
+  view.innerHTML = `${topBar()}<p class="cycle-subtitle">${isMale() ? 'Дневник самочувствия' : pos ? `${pos.dayN}-й день цикла` : 'День цикла пока неизвестен'}</p>${isMale() || settings().cycle_placement === 'inside' ? '' : `<div class="compact-cycle">${hero(st,day)}</div>`}
+    ${accordion('medications','Препараты',meds || 'Не заполнено',medsBlock(day),'tone-2')}
+    ${accordion('mood','Настроение',groupSummary('mood',day,['mood_score']),field('mood_score',day)+'<div class="label">Эмоции и поведение</div>'+tagChips('mood',day),'tone-3')}
+    ${accordion('energy','Энергия и сон',[groupSummary('energy',day,energyKeys),day.sleep_bedtime ? `${variantLabel('Легла')}: ${day.sleep_bedtime}` : '',day.sleep_wake_time ? `${variantLabel('Встала')}: ${day.sleep_wake_time}` : ''].filter(Boolean).join(' · '),['energy_morning','energy_day','energy_evening'].map(k => field(k,day)).join('')+sleepTimeFields(day)+['sleep_duration_range','sleep_quality'].map(k => field(k,day)).join('')+'<div class="label">Особенности сна и энергии</div>'+tagChips('energy',day)+field('nap_duration_range',day))}
+    ${accordion('work','Работа и нагрузка',groupSummary('work',day,workKeys),workKeys.map(k => field(k,day)).join('')+'<div class="label">Особенности дня</div>'+tagChips('work',day),'tone-3')}
+    ${accordion('body','Цикл и симптомы',[!isMale() && day.period ? `Месячные: ${day.period_auto ? 'авто · ' : ''}${labelOf([...PERIOD_FLOW,{id:'normal',label:'идут'},{id:'unknown',label:'интенсивность неизвестна'},{id:'spotting',label:'мажущие'}],day.period)}` : '',groupSummary('body',day)].filter(Boolean).join(' · '),(!isMale() && settings().cycle_placement === 'inside' ? `<div class="compact-cycle">${hero(st,day)}</div>` : '')+(isMale() ? '' : periodCard(day))+'<h3>Физическое самочувствие</h3>'+tagChips('body',day)+pain)}
+    ${accordion('sex','Секс и желание',[day.libido ? labelOf(LIBIDO,day.libido) : '',groupSummary('sex',day)].filter(Boolean).join(' · '),'<div class="label">Желание</div>'+choiceChips('libido',LIBIDO,day.libido)+'<div class="label">Активность</div>'+tagChips('sex',day),'tone-1')}
+    ${accordion('food','Питание',[day.appetite ? labelOf(APPETITE,day.appetite) : '',day.food_amount ? labelOf(FOOD_AMOUNT,day.food_amount) : '',groupSummary('food',day,['alcohol_amount'])].filter(Boolean).join(' · '),'<div class="label">Аппетит</div>'+choiceChips('appetite',APPETITE,day.appetite)+'<div class="label">Количество еды</div>'+choiceChips('food_amount',FOOD_AMOUNT,day.food_amount)+'<div class="label">Было сегодня</div>'+tagChips('food',day)+alcoholBlock(day)+ (settings().show_water ? `<div class="water">Вода, стаканы <button class="round" data-act="water" data-val="-1">−</button><b>${day.water}</b><button class="round" data-act="water" data-val="1">+</button></div>` : ''),'tone-3')}
+    ${accordion('activity','Активность',day.workouts.length ? day.workouts.map(w => `${labelOf(WORKOUT_TYPES,w.type)} · ${w.minutes} мин`).join(' · ') : 'Не заполнено',workoutsBlock(day))}
+    ${accordion('rest','Отдых и события',groupSummary('rest',day,['recovery']),tagChips('rest',day)+field('recovery',day),'tone-3')}
+    ${accordion('note','Заметка дня',day.note || 'Добавить запись',`<textarea id="note" rows="4" placeholder="Необязательно">${esc(day.note)}</textarea>${unknown.length ? `<p class="muted small">Теги из старых категорий (сохранены):</p><div class="chips">${unknown.map(id => chip({id,label:TAG_LABEL[id] || id},true,'tag')).join('')}</div>` : ''}`)} `;
+  for (const id of sectionOrder()) view.append(view.querySelector(`[data-section="${id}"]`));
+  view.querySelectorAll('details[data-section]').forEach(el => {
+    el.addEventListener('toggle', () => {
+      if (!el.isConnected) return;
+      setSettings({ sections: { ...settings().sections, [el.dataset.section]: el.open } });
+    });
+  });
 }
 
 async function updateDay(fn, rerender = true, date = state.date) {
@@ -344,13 +401,27 @@ const actions = {
   jump: (el) => document.getElementById(el.dataset.val)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
   tag: (el) => updateDay((d) => {
     const id = el.dataset.val;
+    if (el.dataset.aliases) {
+      const aliases = el.dataset.aliases.split(',');
+      d.tags = aliases.some(id => d.tags.includes(id)) ? d.tags.filter(id => !aliases.includes(id)) : [...d.tags,id];
+      return;
+    }
+    if (id === 'anxiety' && d.tags.includes('c_trevozhnost')) { d.tags = d.tags.filter(t => !['anxiety','c_trevozhnost'].includes(t)); return; }
     d.tags = d.tags.includes(id) ? d.tags.filter((t) => t !== id) : [...d.tags, id];
-    // Уточнила защиту — импортированная отметка «секс без уточнения» больше не нужна.
-    if (id === 'sex_protected' || id === 'sex_unprotected') d.tags = d.tags.filter((t) => t !== 'sex' || !d.tags.includes(id));
+
+  }),
+  'alcohol-toggle': () => updateDay(d => {
+    const on = d.tags.includes('food_alcohol') || (d.alcohol_amount != null && d.alcohol_amount !== 'none');
+    d.tags = on ? d.tags.filter(t=>t!=='food_alcohol') : [...d.tags.filter(t=>t!=='food_alcohol'),'food_alcohol'];
+    d.alcohol_amount = null;
   }),
   choice: (el) => updateDay((d) => {
     const { field, val } = el.dataset;
     d[field] = d[field] === val ? null : val;
+    if (field === 'alcohol_amount') {
+      d.tags = d.tags.filter(t => t !== 'food_alcohol');
+      if (val !== 'none') d.tags.push('food_alcohol');
+    }
   }),
   'toggle-period': () => (isFlow(db.get(state.date)) ? periodOff(state.date) : periodOn(state.date)),
   'period-off': () => periodOff(state.date),
@@ -369,7 +440,7 @@ const actions = {
     const w = state.workoutForm;
     if (!(w.minutes > 0)) return toast('Укажи длительность');
     state.workoutForm = null;
-    updateDay((d) => d.workouts.push(w));
+    return updateDay((d) => d.workouts.push(w));
   },
   'del-workout': (el) => updateDay((d) => d.workouts.splice(Number(el.dataset.i), 1)),
   'cal-day': (el) => { state.date = el.dataset.date; state.workoutForm = null; setTab('today'); },
@@ -377,25 +448,106 @@ const actions = {
   'export-workouts': () => saveFile(`tracker-workouts-${today()}.csv`, workoutsCSV(db.all()), 'text/csv'),
   'export-json': () => saveFile(`tracker-backup-${today()}.json`, backupJSON(db.all(), customTags()), 'application/json'),
   'custom-group': (el) => { readCustomForm(); state.custom.group = el.dataset.val; render(); },
-  'custom-emoji': (el) => { const input = document.getElementById('c-icon'); input.value = el.dataset.val; state.custom.icon = el.dataset.val; },
   'custom-add': () => {
     readCustomForm();
     const { group, label, icon } = state.custom;
     if (!label.trim()) return toast('Напиши название');
-    addCustom(group, label, icon);
+    try { addCustom(group, label, icon); } catch (e) { return toast(e.message); }
     state.custom = { group, label: '', icon: '' };
     render();
     toast(`Добавлено в «${TAG_GROUPS.find((g) => g.id === group).title}»`);
   },
-  'custom-del': (el) => {
-    const t = customTags().find((x) => x.id === el.dataset.val);
-    if (!t || !confirm(`Удалить «${t.label}»? Отметки в прошлых днях останутся в данных, но вариант пропадёт из списка и из CSV.`)) return;
-    removeCustom(t.id);
+  'custom-del': el => { removeCustom(el.dataset.val); render(); },
+  'custom-rename': el => {
+    const t = ALL_TAGS.find(t => t.id === el.dataset.val);
+    const label = prompt('Название тега',t.label);
+    if (label?.trim()) { updateCustom(t.id,{label:label.trim()}); render(); }
+  },
+  'custom-up': el => { moveCustom(el.dataset.val,-1); render(); },
+  'custom-down': el => { moveCustom(el.dataset.val,1); render(); },
+  variant: el => {
+    if (el.dataset.val === settings().variant) return;
+    if (el.dataset.val === 'male') {
+      setSettings({variant:'male',female_theme:currentTheme()});
+      applyTheme(settings().male_theme || 'b7');
+    } else { setSettings({variant:'female'}); applyTheme(settings().female_theme || 'b1'); }
+    document.title = isMale() ? 'Дневник самочувствия' : 'Мой цикл';
     render();
+  },
+  'cycle-placement': el => { setSettings({cycle_placement:el.dataset.val}); render(); },
+  'section-reset': () => { setSettings({section_order:[]}); render(); },
+  'section-up': el => changeSectionOrder(el.dataset.val,-1),
+  'section-down': el => changeSectionOrder(el.dataset.val,1),
+  'refresh-app': async () => { await navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); },
+  'water-toggle': () => { setSettings({show_water:!settings().show_water}); render(); },
+  'med-add': () => editMedication(),
+  'med-config': el => editMedication(el.dataset.id),
+  'med-archive': el => { setSettings({ medications: settings().medications.map(m => m.id === el.dataset.id ? {...m,archived:!m.archived} : m) }); render(); },
+  'pain-location': el => updateDay(d => {
+    const old = d.symptom_details.pain_lower_abdomen || {};
+    d.symptom_details.pain_lower_abdomen = {...old,location:old.location === el.dataset.val ? null : el.dataset.val};
+  }),
+  'recovery-export': async el => {
+    const backup = await db.recovery(el.dataset.val);
+    if (!backup) return toast('Такой копии пока нет');
+    await saveFile(`tracker-recovery-${el.dataset.val}.json`,JSON.stringify(backup,null,2),'application/json');
   },
   import: () => document.getElementById('import-file').click(),
   theme: (el) => { applyTheme(el.dataset.val); render(); },
 };
+
+async function medicationAction(el, action) {
+  const m = medicationList(db.get(state.date),state.date).find(m => m.id === el.dataset.id);
+  if (!m) return;
+  let value;
+  if (action === 'med-edit') {
+    const answer = prompt('Фактически принято за этот день',db.get(state.date).medications[m.id]?.amount ?? '');
+    if (answer === null || answer.trim() === '') return;
+    value = Number(answer);
+    if (!Number.isFinite(value) || value < 0) return toast('Нужно число не меньше нуля');
+  }
+  await updateDay(d => {
+    const n = d.medications[m.id]?.amount;
+    if (action === 'med-clear') { delete d.medications[m.id]; return; }
+    if (action === 'med-plus') value = Math.min(m.plan,(n ?? 0)+1);
+    if (action === 'med-minus') value = Math.max(0,(n ?? 0)-1);
+    if (action === 'med-full') value = m.plan;
+    if (action === 'med-no') value = 0;
+    if (action === 'med-taken') value = 1;
+    d.medications[m.id] = medRecord(m,value);
+  });
+}
+for (const action of ['med-edit','med-clear','med-plus','med-minus','med-full','med-no','med-taken']) actions[action] = el => medicationAction(el,action);
+function editMedication(id) {
+  const meds = settings().medications;
+  const m = meds.find(m => m.id === id) || {id:crypto.randomUUID(),name:'',plan:null,unit:''};
+  const name = prompt('Название препарата',m.name); if (!name?.trim()) return;
+  const raw = prompt('План на день. Оставь пустым для отметки факта приёма',m.plan ?? ''); if (raw === null) return;
+  const plan = raw.trim() === '' ? null : Number(raw);
+  if (plan != null && (!Number.isFinite(plan) || plan <= 0)) return toast('План должен быть больше нуля');
+  const unit = plan == null ? '' : prompt('Единица измерения',m.unit || 'табл.'); if (unit === null) return;
+  const start = prompt('Начало курса (ГГГГ-ММ-ДД), можно оставить пустым',m.start || ''); if (start === null) return;
+  const end = prompt('Конец курса (ГГГГ-ММ-ДД), можно оставить пустым',m.end || ''); if (end === null) return;
+  const validDate = d => !d || (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d);
+  if (!validDate(start) || !validDate(end) || (start && end && end < start)) return toast('Проверь даты курса');
+  const updated = {...m,name:name.trim(),plan,unit,start,end,user_configured:true};
+  setSettings({medications:[...meds.filter(x => x.id !== m.id),updated]}); render();
+}
+function changeSectionOrder(id, direction) {
+  const order = sectionOrder(); const index = order.indexOf(id); const next = index+direction;
+  if (index < 0 || next < 0 || next >= order.length) return;
+  [order[index],order[next]] = [order[next],order[index]];
+  setSettings({section_order:order}); render();
+}
+function displaySettings() {
+  const order = sectionOrder();
+  return `<section class="card"><h2>Главный экран</h2><div class="label">Вариант дневника</div><div class="chips">${chip({id:'female',label:'Женский'},!isMale(),'variant')}${chip({id:'male',label:'Мужской'},isMale(),'variant')}</div>${isMale() ? '<p class="muted small">Цикл скрыт. Исторические записи сохраняются.</p>' : ''}<div class="cycle-options" ${isMale() ? 'hidden' : ''}><div class="label">Расположение круга</div><div class="chips">${chip({id:'top',label:'Круг сверху'},settings().cycle_placement !== 'inside','cycle-placement')}${chip({id:'inside',label:'Круг внутри «Цикл и симптомы»'},settings().cycle_placement === 'inside','cycle-placement')}</div></div>
+    <details class="settings-details" id="section-order" ${state.sectionOrderOpen ? 'open' : ''}><summary>Порядок секций</summary><ul class="list">${order.map((id,i) => `<li class="row"><span>${variantLabel(SECTIONS.find(([key]) => key === id)[1])}</span><div class="tag-tools"><button class="icon-btn small" data-act="section-up" data-val="${id}" ${i===0?'disabled':''} aria-label="${variantLabel(SECTIONS.find(([key]) => key === id)[1])} выше">↑</button><button class="icon-btn small" data-act="section-down" data-val="${id}" ${i===order.length-1?'disabled':''} aria-label="${variantLabel(SECTIONS.find(([key]) => key === id)[1])} ниже">↓</button></div></li>`).join('')}</ul><button class="btn ghost" data-act="section-reset">Порядок по умолчанию</button></details>
+    <button class="chip" data-act="water-toggle">Вода: ${settings().show_water ? 'включена' : 'скрыта'}</button><p class="muted small">Порядок и раскрытие карточек сохраняются и входят в JSON-бэкап.</p></section>`;
+}
+function medicationSettings() {
+  return `<section class="card tone-2"><h2>Препараты</h2><p class="muted small">План — твоя настройка для учёта. Приложение не назначает дозировки. Изменения плана не меняют сохранённые приёмы.</p>${configuredMedications().map(m => `<div class="medication"><b>${esc(m.name)}</b><p class="muted small">${m.plan == null ? 'Факт приёма' : `${m.plan} ${esc(m.unit)} в день`}${m.archived ? ' · в архиве' : ''}${m.start ? ` · с ${esc(m.start)}` : ''}${m.end ? ` · до ${esc(m.end)}` : ''}</p><div class="chips"><button class="chip" data-act="med-config" data-id="${esc(m.id)}">Изменить</button><button class="chip" data-act="med-archive" data-id="${esc(m.id)}">${m.archived ? 'Вернуть' : 'В архив'}</button></div></div>`).join('')}<button class="btn" data-act="med-add">Добавить препарат</button></section>`;
+}
 
 // ---------- Календарь ----------
 
@@ -433,7 +585,7 @@ function renderCalendar() {
   const byDate = new Map(days.map((d) => [d.date, d]));
   const cur = t.slice(0, 7);
   // Листать назад можно до первой записи (или на два года, если записей нет).
-  const earliest = days.length ? days[0].date.slice(0, 7) : shiftMonth(cur, -24);
+  const earliest = days.length && days[0].date.slice(0,7) < shiftMonth(cur,-24) ? days[0].date.slice(0,7) : shiftMonth(cur,-24);
   const months = [];
   for (let k = -state.calBack; k <= 3; k++) {
     const ym = shiftMonth(cur, k);
@@ -444,7 +596,7 @@ function renderCalendar() {
     <header class="top"><div class="top-title">Календарь</div></header>
     <div class="cal-sticky">
       <div class="cal-grid wd">${WEEK_LETTERS.map((w) => `<div>${w}</div>`).join('')}</div>
-      <div class="legend">
+      <div class="legend" ${isMale() ? 'hidden' : ''}>
         <span><i class="sw period"></i>Месячные</span>
         <span><i class="sw predicted"></i>Прогноз</span>
         <span><i class="sw fertile"></i>Фертильное окно</span>
@@ -452,7 +604,7 @@ function renderCalendar() {
         <span><i class="sw heart">${HEART}</i>Секс</span>
       </div>
     </div>
-    ${st.periods.length ? '' : `<section class="card tone-1">
+    ${isMale() || st.periods.length ? '' : `<section class="card tone-1">
       <h2>Месячных пока нет</h2>
       <p class="muted small">В этом браузере ещё нет отмеченных месячных. Каждый браузер и телефон хранят записи
       отдельно, поэтому историю нужно импортировать здесь: «Настройки» → «Импорт» → таблица из Flo (.xlsx или .csv).</p>
@@ -460,7 +612,7 @@ function renderCalendar() {
     </section>`}
     ${months[0] > earliest ? '<div id="cal-top"></div>' : ''}
     ${months.map((ym) => monthGrid(ym, byDate, st, fc, t)).join('')}
-    <section class="card">
+    <section class="card" ${isMale() ? 'hidden' : ''}>
       <h2>Статистика</h2>
       <ul class="list">
         <li class="row"><span>Длина цикла</span><b>${st.reliable ? daysWord(st.cycleLen) : '—'}</b></li>
@@ -510,25 +662,27 @@ function readCustomForm() {
 
 function customCard() {
   const { group, label, icon } = state.custom;
-  const mine = customTags();
-  const list = mine.length
-    ? `<ul class="list custom-list">${mine.map((t) => `<li class="row">
-        <span>${esc(t.icon)} ${esc(t.label)} <span class="muted small">· ${esc(TAG_GROUPS.find((g) => g.id === t.group)?.title ?? '')}</span></span>
-        <button class="icon-btn small" data-act="custom-del" data-val="${t.id}" aria-label="Удалить">✕</button>
+  const mine = [...ALL_TAGS, ...customTags().filter(t => !ALL_TAGS.some(x => x.id === t.id))];
+  const filtered = mine.filter(t => (!isMale() || !FEMALE_SPECIFIC_TAGS.has(t.id)) && (isMale() || !t.maleOnly)).filter(t => state.tagFilter === 'unmapped' ? !TAG_GROUPS.some(g => g.id === t.group) : t.group === state.tagFilter);
+  const list = filtered.length
+    ? `<ul class="list custom-list">${filtered.map((t) => `<li class="row">
+        <span>${['mood','energy','work','sex','body'].includes(t.group) || t.icon?.startsWith('<svg') ? '' : esc(t.icon || '')} ${esc(variantLabel(t.label))} <span class="muted small">· ${esc(variantLabel(TAG_GROUPS.find((g) => g.id === t.group)?.title ?? t.group))}</span></span>
+        <div class="tag-tools"><button class="link-inline" data-act="custom-rename" data-val="${esc(t.id)}">Название</button><select data-tag-group="${esc(t.id)}" aria-label="Секция тега">${!TAG_GROUPS.some(g=>g.id===t.group) ? '<option value="" selected disabled>Выбери секцию</option>' : ''}${TAG_GROUPS.map(g => `<option value="${g.id}" ${g.id === t.group ? 'selected' : ''}>${variantLabel(g.title)}</option>`).join('')}</select><button class="icon-btn small" data-act="custom-up" data-val="${esc(t.id)}" aria-label="Выше">↑</button><button class="icon-btn small" data-act="custom-down" data-val="${esc(t.id)}" aria-label="Ниже">↓</button><button class="link-inline" data-act="custom-del" data-val="${esc(t.id)}">${t.hidden ? 'Вернуть' : 'Скрыть'}</button></div>
       </li>`).join('')}</ul>`
     : '';
-  return `<section class="card tone-3" id="custom">
-    <h2>Свои варианты</h2>
+  return `<details class="card tone-3 tag-manager" id="custom" ${state.tagManagerOpen ? 'open' : ''}>
+    <summary>Теги и свои варианты</summary><div class="tag-manager-body">
+    <label class="import-mode">Секция<select id="tag-filter">${[...TAG_GROUPS.map(g=>({id:g.id,title:g.title})),{id:'unmapped',title:'Из старых категорий'}].map(g=>`<option value="${g.id}" ${g.id===state.tagFilter?'selected':''}>${variantLabel(g.title)}</option>`).join('')}</select></label>
     <p class="muted small">Добавь свой вариант в любой блок. Иконка — любой эмодзи.</p>
-    <div class="chips">${TAG_GROUPS.map((g) => chip({ id: g.id, label: g.title }, g.id === group, 'custom-group')).join('')}</div>
+
     <div class="custom-form">
       <input id="c-icon" class="c-icon" maxlength="8" placeholder="✨" value="${esc(icon)}" aria-label="Иконка">
       <input id="c-label" maxlength="40" placeholder="Название" value="${esc(label)}" aria-label="Название">
     </div>
-    <div class="emoji-pick">${EMOJI.map((e) => `<button data-act="custom-emoji" data-val="${e}">${e}</button>`).join('')}</div>
-    <button class="btn" data-act="custom-add">Добавить</button>
-    ${list}
-  </section>`;
+
+    <button class="btn" data-act="custom-add" ${state.tagFilter==='unmapped'?'disabled':''}>Добавить в эту секцию</button>
+    ${list || '<p class="muted small">Здесь пока нет тегов.</p>'}
+    </div></details>`;
 }
 
 function renderSettings() {
@@ -537,11 +691,13 @@ function renderSettings() {
     <header class="top"><div class="top-title">Настройки</div></header>
     <section class="card">
       <h2>Тема</h2>
-      <div class="themes">${THEMES.map((t) => `<button class="theme-opt ${t.id === currentTheme() ? 'on' : ''}" data-act="theme" data-val="${t.id}" data-theme="${t.id}">
+      <div class="themes">${(isMale() ? [...THEMES.filter(t=>['b7','b8'].includes(t.id)),...THEMES.filter(t=>!['b7','b8'].includes(t.id))] : THEMES).map((t) => `<button class="theme-opt ${t.id === currentTheme() ? 'on' : ''}" data-act="theme" data-val="${t.id}" data-theme="${t.id}">
         <span class="dots"><i style="background: var(--t1)"></i><i style="background: var(--t2)"></i><i style="background: var(--t3)"></i></span>
         <span>${esc(t.name)}</span>
       </button>`).join('')}</div>
     </section>
+    ${displaySettings()}
+    ${medicationSettings()}
     ${customCard()}
     <section class="card tone-1">
       <h2>Экспорт</h2>
@@ -556,7 +712,9 @@ function renderSettings() {
       <h2>Импорт</h2>
       <p class="muted small">Подходит таблица из Flo (.xlsx или .csv) с колонками «Начало месячных», «Конец месячных»
       и «Дата секса» (или start_date, end_date, sex_date), а также JSON-бэкап этого приложения.
-      Уже отмеченные дни импорт не меняет, повторный импорт ничего не дублирует.</p>
+      По умолчанию добавляются только отсутствующие даты. Для восстановления изменённых дней выбери замену. Перед импортом сохраняется локальная копия.</p>
+      <label class="import-mode">Совпадающие даты<select id="import-mode"><option value="keep">Оставить записи на телефоне</option><option value="replace">Заменить днями из файла</option></select></label>
+      <label class="import-mode"><input type="checkbox" id="import-settings"> Восстановить настройки и названия тегов из файла</label>
       <ol class="steps small">
         <li>На маке: правой кнопкой по файлу → «Поделиться» → AirDrop → свой айфон.</li>
         <li>На айфоне файл сохранится в «Файлы» → «Загрузки».</li>
@@ -580,25 +738,43 @@ function renderSettings() {
       <p class="muted small">В Safari нажми «Поделиться» → «На экран Домой». Так приложение откроется на весь экран и будет работать офлайн.</p>
     </section>`}
     <section class="card">
-      <h2>Данные</h2>
+      <h2>Данные · версия 2</h2><button class="btn ghost" data-act="refresh-app">Проверить обновление</button>
+      <div class="stack"><button class="btn ghost" data-act="recovery-export" data-val="before-v2">Скачать копию до обновления</button><button class="btn ghost" data-act="recovery-export" data-val="before-import">Скачать копию до последнего импорта</button></div>
       <p class="small"><b>В этом браузере:</b> ${dataSummary()}</p>
       <p class="muted small">Все записи хранятся только на этом устройстве и никуда не отправляются.
       У каждого браузера и телефона своё хранилище: импорт в одном не появится в другом.
       Если удалить приложение с экрана Домой, данные удалятся вместе с ним, поэтому иногда делай бэкап.</p>
     </section>`;
 
+  document.getElementById('section-order').addEventListener('toggle', e => { if(e.target.isConnected) state.sectionOrderOpen=e.target.open; });
+  document.getElementById('custom').addEventListener('toggle', e => { if(e.target.isConnected) state.tagManagerOpen=e.target.open; });
   document.getElementById('import-file').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     try {
+      await saving;
       const data = /\.xlsx$/i.test(file.name)
         ? tablesToHistory((await readXlsx(await file.arrayBuffer())).map((sh) => sh.rows))
         : parseImport(await file.text());
       if (data.days) {
+        const replace = document.getElementById('import-mode').value === 'replace';
+        const restoreSettings = document.getElementById('import-settings').checked;
+        await db.snapshot();
+        const existing = new Set(db.all().map(d => d.date));
+        const incoming = data.days.filter(d => replace || !existing.has(d.date));
+        await db.putMany(incoming);
+        if (restoreSettings) {
+          for (const t of data.custom) updateCustom(t.id,t);
+          if (data.settings) { setSettings(data.settings); applyTheme(isMale() ? settings().male_theme || 'b7' : settings().female_theme || 'b1'); }
+        } else if (data.settings?.medications) {
+          const meds = settings().medications;
+          setSettings({medications:[...meds,...data.settings.medications.filter(m => !meds.some(x => x.id === m.id))]});
+        }
         mergeCustom(data.custom);
-        await db.putMany(data.days);
-        toast(`Импортировано дней: ${data.days.length}`);
+        localStorage.setItem('backup_extra',JSON.stringify({...JSON.parse(localStorage.getItem('backup_extra') || '{}'),...data.extra}));
+        toast(`Импортировано: ${incoming.length}; оставлено: ${data.days.length-incoming.length}`);
       } else {
+        await db.snapshot();
         await importHistory(data);
       }
       render();
@@ -657,6 +833,8 @@ const THEMES = [
   { id: 'b4', name: 'Черничный йогурт' },
   { id: 'b5', name: 'Малиновый лимонад' },
   { id: 'b6', name: 'Сакура и шалфей' },
+  { id: 'b7', name: 'Чёрный и голубой' },
+  { id: 'b8', name: 'Белый и голубой' },
 ];
 
 const currentTheme = () => document.documentElement.dataset.theme;
@@ -665,6 +843,7 @@ function applyTheme(id) {
   if (!THEMES.some((t) => t.id === id)) return;
   document.documentElement.dataset.theme = id;
   localStorage.setItem('theme', id);
+  setSettings({[isMale() ? 'male_theme' : 'female_theme']:id});
   syncThemeColor();
 }
 
@@ -694,29 +873,66 @@ function setTab(tab) {
   }
 }
 
+let saving = Promise.resolve();
+function enqueue(fn) {
+  saving = saving.then(fn).catch(err => { console.error(err); toast(`Не удалось сохранить: ${err.message}`); });
+  return saving;
+}
+view.addEventListener('change', e => {
+  if (e.target.dataset.dayTime) {
+    const key = e.target.dataset.dayTime;
+    const value = e.target.value || null;
+    const date = state.date;
+    enqueue(async () => {
+      await updateDay(d => { d[key] = value; },false,date);
+      if (state.date !== date) return;
+      const d = db.get(date);
+      const minutes = sleepMinutes(d.sleep_bedtime,d.sleep_wake_time);
+      const output = document.getElementById('sleep-total');
+      if (output) output.textContent = minutes == null ? 'Можно указать время или выбрать длительность ниже' : `Между отметками: ${Math.floor(minutes/60)} ч ${minutes%60} мин`;
+      const summary = view.querySelector('[data-section="energy"] .section-summary');
+      if (summary) summary.textContent = [groupSummary('energy',d,['energy_morning','energy_day','energy_evening','sleep_duration_range','sleep_quality','nap_duration_range']),d.sleep_bedtime ? `${variantLabel('Легла')}: ${d.sleep_bedtime}` : '',d.sleep_wake_time ? `${variantLabel('Встала')}: ${d.sleep_wake_time}` : ''].filter(Boolean).join(' · ');
+    });
+  }
+  if (e.target.id === 'tag-filter') {
+    readCustomForm(); state.tagFilter=e.target.value;
+    if (TAG_GROUPS.some(g=>g.id===state.tagFilter)) state.custom.group=state.tagFilter;
+    render();
+  }
+  if (e.target.dataset.tagGroup) {
+    updateCustom(e.target.dataset.tagGroup,{group:e.target.value}); render();
+  }
+  if (e.target.id === 'pain-intensity') {
+    const n = e.target.value === '' ? null : Number(e.target.value);
+    if (n != null && (!Number.isFinite(n) || n < 0 || n > 10)) return toast('Интенсивность от 0 до 10');
+    const date = state.date;
+    enqueue(() => updateDay(d => { d.symptom_details.pain_lower_abdomen = {...d.symptom_details.pain_lower_abdomen,intensity:n}; },false,date));
+  }
+});
 view.addEventListener('click', (e) => {
   // Перерисовка пересоздаёт поле минут, поэтому введённое значение забираем до любого действия.
   if (state.workoutForm) readMinutes();
   const seg = e.target.closest('.seg button');
   if (seg) return onSegment(seg.parentElement.dataset.seg, seg.dataset.val);
   const el = e.target.closest('[data-act]');
-  if (el) actions[el.dataset.act]?.(el);
+  if (el) {
+    const action = actions[el.dataset.act];
+    if (action) enqueue(() => action(el));
+  }
 });
 
 // Заметку сохраняем без перерисовки, чтобы не сбивать фокус и клавиатуру.
 // Дату фиксируем сразу: за время задержки можно успеть переключить день.
-let noteTimer;
 view.addEventListener('input', (e) => {
   if (e.target.id !== 'note') return;
   const { value } = e.target;
   const date = state.date;
-  clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => updateDay((d) => (d.note = value), false, date), 400);
+  enqueue(() => updateDay((d) => (d.note = value), false, date));
 });
 
 document.querySelector('.tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (b) setTab(b.dataset.tab);
+  if (b) enqueue(() => setTab(b.dataset.tab));
 });
 
 // Если приложение висело в фоне со вчера, при возвращении показываем новый день.
@@ -728,10 +944,16 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 
-loadCustom();
-await db.open();
-syncThemeColor();
-render();
+try {
+  await db.open();
+  loadCustom();
+  if (isMale()) applyTheme(settings().male_theme || 'b7');
+  document.title = isMale() ? 'Дневник самочувствия' : 'Мой цикл';
+  syncThemeColor();
+  render();
+} catch (error) {
+  view.innerHTML = `<section class="card"><h2>Не удалось открыть хранилище</h2><p>${esc(error.message)}</p><p>Закрой и снова открой приложение. Существующие данные не удалялись.</p></section>`;
+}
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js');

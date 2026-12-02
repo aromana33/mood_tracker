@@ -34,9 +34,9 @@ export const TAG_GROUPS = [
       { id: 'irritable', label: 'Раздражительность', icon: '😠' },
       { id: 'tearful', label: 'Плаксивость', icon: '😢' },
       { id: 'mood_swings', label: 'Перепады настроения', icon: '🎢' },
-      { id: 'anxiety', label: 'Тревога', icon: '😰' },
+      { id: 'anxiety', label: 'Тревожность', icon: '😰' },
       { id: 'low_mood', label: 'Подавленность', icon: '😞' },
-      { id: 'self_criticism', label: 'Жёсткая самокритика', icon: '🫣' },
+      { id: 'self_criticism', label: 'Самокритика', icon: '🫣' },
       { id: 'stress', label: 'Стресс', icon: '🤯' },
     ],
   },
@@ -61,9 +61,10 @@ export const TAG_GROUPS = [
     title: 'Секс и желание',
     tags: [
       // Из импорта Flo: известна только дата. Чип виден лишь в дни, где он стоит.
-      { id: 'sex', label: 'Секс (из импорта)', icon: '💞', hidden: true },
+      { id: 'sex', label: 'Секс (тип защиты не указан)', icon: '💞', hidden: true },
       { id: 'sex_protected', label: 'Секс с защитой', icon: '🔐' },
       { id: 'sex_unprotected', label: 'Секс без защиты', icon: '🔓' },
+      { id: 'nocturnal_emission', label: 'Поллюции', maleOnly: true },
       { id: 'masturbation', label: 'Мастурбация', icon: '💗' },
     ],
   },
@@ -79,6 +80,31 @@ export const TAG_GROUPS = [
   },
 ];
 
+// Перемещение меняет только отображение, не исторические записи.
+export const TAG_MOVES = {
+  high_energy: 'energy', no_energy_morning: 'energy', fatigue: 'energy',
+  c_pozdno_legla_vchera: 'energy', c_rano_vstala_segodnya: 'energy', c_sonlivost: 'energy', c_spala_dnem: 'energy',
+  stress: 'work', c_trudogolizm: 'work', sweet_craving: 'food',
+  c_nebolshaya_boleznennost_pri_pa: 'sex', c_trevozhnost: 'mood',
+};
+TAG_GROUPS.push({ id: 'energy', title: 'Энергия и сон', tags: [] }, { id: 'work', title: 'Работа и нагрузка', tags: [] }, { id: 'rest', title: 'Отдых и события', tags: [] });
+for (const g of TAG_GROUPS) {
+  for (const t of [...g.tags]) if (TAG_MOVES[t.id] && TAG_MOVES[t.id] !== g.id) {
+    g.tags = g.tags.filter(x => x.id !== t.id);
+    TAG_GROUPS.find(x => x.id === TAG_MOVES[t.id]).tags.push(t);
+  }
+}
+const additions = {
+  mood: [['joy','Радость'],['calm','Спокойствие'],['confidence','Уверенность в себе'],['apathy','Апатия'],['c_nezhnost','Нежность'],['c_empatichnost','Эмпатичность'],['c_obidchivost','Обидчивость']],
+  energy: [['c_pozdno_legla_vchera','Поздно легла вчера'],['c_rano_vstala_segodnya','Рано встала сегодня'],['c_sonlivost','Сонливость'],['c_spala_dnem','Спала днём'],['hard_waking','Тяжело просыпалась']],
+  work: [['c_trudogolizm','Трудоголизм'],['many_meetings','Много встреч'],['work_conflict','Конфликт'],['overtime','Переработка'],['hard_decisions','Сложные решения'],['work_success','Успех на работе'],['work_disconnect','Не могу отключиться от работы']],
+  body: [['c_uvelichennaya_grud','Увеличенная грудь'],['c_zabolela','Заболела'],['c_vydeleniya','Выделения'],['swelling','Отёчность']],
+  sex: [['c_nebolshaya_boleznennost_pri_pa','Болезненность при ПА']],
+  food: [['salt_craving','Тяга к солёному']],
+  rest: [['friends','Встреча с друзьями'],['couple_time','Время вдвоём'],['alone_time','Время наедине с собой'],['hobby','Хобби'],['rest_walk','Прогулка'],['busy_day','Насыщенный день'],['quiet_day','Спокойный день'],['quarrel','Ссора'],['pleasant_event','Приятное событие']],
+};
+for (const g of TAG_GROUPS) g.tags.push(...(additions[g.id] || []).map(([id,label]) => ({id,label})));
+
 export const ALL_TAGS = TAG_GROUPS.flatMap((g) => g.tags);
 export const TAG_LABEL = Object.fromEntries(ALL_TAGS.map((t) => [t.id, t.label]));
 export const TAG_ICON = Object.fromEntries(ALL_TAGS.map((t) => [t.id, t.icon]));
@@ -89,7 +115,15 @@ const BUILT_IN = TAG_GROUPS.map((g) => [...g.tags]);
 // Пересобирает блоки и справочники со своими вариантами. Массивы и объекты меняются на месте,
 // чтобы все модули, которые их импортировали, видели актуальный список.
 export function applyCustomTags(custom) {
-  TAG_GROUPS.forEach((g, i) => { g.tags = [...BUILT_IN[i], ...custom.filter((t) => t.group === g.id)]; });
+  const built = BUILT_IN.flat();
+  const merged = built.map(t => ({ ...t, group: TAG_GROUPS.find((g,i) => BUILT_IN[i].some(x => x.id === t.id)).id }));
+  for (const t of custom) {
+    const i = merged.findIndex(x => x.id === t.id);
+    const moved = { ...t, group: t.mapped ? t.group : (TAG_MOVES[t.id] || t.group) };
+    if (i >= 0) merged[i] = { ...merged[i], ...moved };
+    else merged.push(moved);
+  }
+  TAG_GROUPS.forEach(g => { g.tags = merged.filter(t => t.group === g.id).map((t,i) => ({...t, order: t.order ?? i})).sort((a,b) => a.order - b.order); });
   ALL_TAGS.splice(0, ALL_TAGS.length, ...TAG_GROUPS.flatMap((g) => g.tags));
   for (const obj of [TAG_LABEL, TAG_ICON]) for (const k of Object.keys(obj)) delete obj[k];
   for (const t of ALL_TAGS) { TAG_LABEL[t.id] = t.label; TAG_ICON[t.id] = t.icon; }
@@ -103,6 +137,7 @@ export const APPETITE = [
 ];
 
 export const LIBIDO = [
+  { id: 'none', label: 'Желание отсутствует', icon: '♡' },
   { id: 'high', label: 'Сильное желание', icon: '❤️‍🔥' },
   { id: 'medium', label: 'Среднее желание', icon: '❤️' },
   { id: 'low', label: 'Слабое желание', icon: '🤍' },
@@ -131,11 +166,25 @@ export const WORKOUT_FEEL = [
 ];
 
 export function emptyDay(date) {
-  return { date, period: null, period_auto: false, tags: [], appetite: null, libido: null, food_amount: null, water: 0, workouts: [], note: '' };
+  return { sleep_bedtime: null, sleep_wake_time: null, nap_duration_range: null, mood_score: null, energy_morning: null, energy_day: null, energy_evening: null, sleep_duration_range: null, sleep_quality: null, workload: null, work_satisfaction: null, recovery: null, alcohol_amount: null, medications: {}, symptom_details: {}, date, period: null, period_auto: false, tags: [], appetite: null, libido: null, food_amount: null, water: 0, workouts: [], note: '' };
 }
 
 // Пустой день не храним: удобнее для экспорта и для точек «заполнено» в календаре.
 export function isEmptyDay(d) {
-  return !d.period && !d.tags.length && !d.appetite && !d.libido && !d.food_amount
-    && !d.water && !d.workouts.length && !d.note.trim();
+  const base = emptyDay(d.date);
+  return Object.entries(d).every(([key, value]) => {
+    if (key === 'date' || key === 'period_auto') return true;
+    if (Array.isArray(value)) return value.length === 0;
+    if (value && typeof value === 'object') return Object.keys(value).length === 0;
+    if (key === 'note') return !String(value || '').trim();
+    if (key === 'water') return !value;
+    return value == null || value === '' || (key in base && value === base[key]);
+  });
+}
+
+// Канонический ID для подсчётов. Сами исторические ID в днях не меняются.
+export function canonicalTag(id) {
+  if (id === 'c_trevozhnost') return 'anxiety';
+  const tag = ALL_TAGS.find(t => t.id === id);
+  return tag ? ALL_TAGS.find(t => t.label.toLowerCase() === tag.label.toLowerCase())?.id || id : id;
 }

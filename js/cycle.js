@@ -2,7 +2,7 @@
 // на вход массив дней, на выход — числа. Так их легко проверить отдельно.
 
 import { addDays, diffDays } from './dates.js';
-import { FLOW_IDS, PERIOD_UNKNOWN } from './schema.js';
+import { FLOW_IDS, PERIOD_UNKNOWN, canonicalTag } from './schema.js';
 
 export const DEFAULT_CYCLE = 28;
 export const DEFAULT_PERIOD = 5;
@@ -166,7 +166,7 @@ export function typicalTags(days, st, dayN, minCycles = 2) {
     }
     if (!window.length) continue;
     cycles++;
-    const seen = new Set(window.flatMap((d) => d.tags));
+    const seen = new Set(window.flatMap((d) => d.tags.map(canonicalTag)));
     for (const t of seen) counts.set(t, (counts.get(t) ?? 0) + 1);
   }
   if (cycles < minCycles) return { cycles, tags: [] };

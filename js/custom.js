@@ -2,17 +2,17 @@
 // Это настройка устройства, поэтому хранится в localStorage, а в JSON-бэкап попадает вместе с днями.
 // id получается из названия латиницей (c_spokojstvie) — он же имя колонки в CSV, поэтому не меняется.
 
-import { ALL_TAGS, applyCustomTags, TAG_GROUPS } from './schema.js';
+import { ALL_TAGS, applyCustomTags, TAG_GROUPS, TAG_MOVES } from './schema.js';
 
 const KEY = 'custom_tags';
 let list = [];
 
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const valid = (t) => t && typeof t.id === 'string' && /^c_[a-z0-9_]+$/.test(t.id)
-  && TAG_GROUPS.some((g) => g.id === t.group) && typeof t.label === 'string' && t.label.trim();
+const valid = (t) => t && typeof t.id === 'string' && /^[a-z0-9_]+$/.test(t.id)
+  && typeof t.group === 'string' && typeof t.label === 'string' && t.label.trim();
 
 function apply() {
-  applyCustomTags(list.map((t) => ({ ...t, label: t.label.trim(), icon: escape(t.icon || '✨') })));
+  applyCustomTags(list.map((t) => ({ ...t, label: t.label.trim(), ...(t.icon?.startsWith('<svg') ? {} : {icon: escape(t.icon || '')}) })));
 }
 
 function save() {
@@ -43,6 +43,7 @@ function slug(label) {
 }
 
 export function addCustom(group, label, icon) {
+  if (ALL_TAGS.some(t => t.label.trim().toLowerCase() === label.trim().toLowerCase())) throw new Error('Такой тег уже есть — измени его в списке ниже');
   const base = `c_${slug(label) || 'tag'}`;
   const taken = (id) => ALL_TAGS.some((t) => t.id === id) || list.some((t) => t.id === id);
   let id = base;
@@ -52,7 +53,8 @@ export function addCustom(group, label, icon) {
 }
 
 export function removeCustom(id) {
-  list = list.filter((t) => t.id !== id);
+  const existing = list.find(t => t.id === id) || ALL_TAGS.find(t => t.id === id);
+  if (existing) { updateCustom(id, { hidden: !existing.hidden }); return; }
   save();
 }
 
@@ -60,4 +62,24 @@ export function removeCustom(id) {
 export function mergeCustom(incoming = []) {
   for (const t of incoming) if (valid(t) && !list.some((x) => x.id === t.id)) list.push(t);
   save();
+}
+
+export function updateCustom(id, patch) {
+  const old = list.find(t => t.id === id) || ALL_TAGS.find(t => t.id === id);
+  if (!old) return;
+  const group = old.group || TAG_GROUPS.find(g => g.tags.some(t => t.id === id))?.id;
+  const updated = { ...old, group, ...patch, id, mapped: true };
+  if (updated.icon?.startsWith('<svg')) delete updated.icon;
+  list = [...list.filter(t => t.id !== id), updated];
+  save();
+}
+export function moveCustom(id, direction) {
+  const tag = ALL_TAGS.find(t => t.id === id);
+  const group = TAG_GROUPS.find(g => g.tags.some(t => t.id === id));
+  if (!tag || !group) return;
+  const index = group.tags.findIndex(t => t.id === id);
+  const other = group.tags[index + direction];
+  if (!other) return;
+  updateCustom(id, { order: index + direction });
+  updateCustom(other.id, { order: index });
 }

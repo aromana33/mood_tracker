@@ -1,3 +1,4 @@
+import { FIELDS, settings } from './journal.js';
 // Экспорт для аналитики (CSV) и полный бэкап (JSON).
 
 import { addDays, diffDays, today } from './dates.js';
@@ -5,7 +6,7 @@ import { ALL_TAGS, FLOW_IDS } from './schema.js';
 import { phaseOf, stats } from './cycle.js';
 
 export const BACKUP_FORMAT = 'tracker-backup';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 function csvCell(v) {
   if (v === null || v === undefined) return '';
@@ -50,7 +51,7 @@ export function daysCSV(days) {
     ...ALL_TAGS.map((t) => t.id),
     'appetite', 'libido', 'food_amount', 'water_glasses',
     'workouts_count', 'workout_minutes', 'workout_max_intensity', 'workout_types',
-    'note',
+    ...Object.keys(FIELDS), 'sleep_bedtime', 'sleep_wake_time', 'medications', 'symptom_details', 'extra_tags', 'note',
   ];
   if (!days.length) return toCSV(header, []);
   const byDate = new Map(days.map((d) => [d.date, d]));
@@ -69,7 +70,10 @@ export function daysCSV(days) {
       d ? w.length : '', d ? w.reduce((s, x) => s + (Number(x.minutes) || 0), 0) : '',
       w.length ? Math.max(...w.map((x) => Number(x.intensity) || 0)) : '',
       [...new Set(w.map((x) => x.type))].join('|'),
-      d?.note ?? '',
+      ...Object.keys(FIELDS).map(key => d?.[key] ?? (key === 'alcohol_amount' && d?.tags.includes('food_alcohol') ? 'unknown' : '')),
+      d?.sleep_bedtime ?? '', d?.sleep_wake_time ?? '',
+      d ? JSON.stringify(d.medications || {}) : '', d ? JSON.stringify(d.symptom_details || {}) : '',
+      d ? d.tags.filter(id => !ALL_TAGS.some(t => t.id === id)).join('|') : '', d?.note ?? '',
     ]);
   }
   return toCSV(header, rows);
@@ -83,7 +87,7 @@ export function workoutsCSV(days) {
 
 // custom_tags — свои варианты из настроек, чтобы после переноса на другое устройство отметки не потеряли подписи.
 export function backupJSON(days, customTags = []) {
-  return JSON.stringify({ format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: new Date().toISOString(), custom_tags: customTags, days }, null, 2);
+  return JSON.stringify({ ...JSON.parse(localStorage.getItem('backup_extra') || '{}'), settings: settings(), format: BACKUP_FORMAT, version: BACKUP_VERSION, exported_at: new Date().toISOString(), custom_tags: customTags, days }, null, 2);
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,10 +95,21 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 // Принимает наш бэкап или просто массив дней. Возвращает массив дней или бросает понятную ошибку.
 export function parseBackup(text) {
   const data = JSON.parse(text);
+  if (!data || typeof data !== 'object') throw new Error('Неверный формат бэкапа');
+  if (data.format && data.format !== BACKUP_FORMAT) throw new Error('Это не бэкап трекера');
   const days = Array.isArray(data) ? data : data.days;
   if (!Array.isArray(days)) throw new Error('В файле нет списка дней');
+  const seen = new Set();
   for (const d of days) {
-    if (!ISO.test(d?.date ?? '')) throw new Error(`Неверная дата: ${JSON.stringify(d?.date)}`);
+    if (!ISO.test(d?.date ?? '') || !Number.isFinite(Date.parse(d.date)) || new Date(d.date).toISOString().slice(0,10) !== d.date) throw new Error(`Неверная дата: ${JSON.stringify(d?.date)}`);
+    if (seen.has(d.date)) throw new Error(`Повтор даты: ${d.date}`);
+    seen.add(d.date);
+    for (const field of ['tags','workouts']) if (field in d && !Array.isArray(d[field])) throw new Error(`Неверное поле ${field}: ${d.date}`);
+    if (d.tags?.some(t => typeof t !== 'string')) throw new Error('Неверный список тегов');
+    if ('note' in d && typeof d.note !== 'string') throw new Error('Неверный текст заметки');
+    for (const field of ['medications','symptom_details']) if (field in d && (!d[field] || typeof d[field] !== 'object' || Array.isArray(d[field]))) throw new Error(`Неверное поле ${field}`);
+    if (d.workouts?.some(w => !w || typeof w !== 'object')) throw new Error('Неверный список тренировок');
+    if (Object.values(d.medications || {}).some(m => !m || typeof m !== 'object' || !Number.isFinite(m.amount) || m.amount < 0 || (m.plan != null && (!Number.isFinite(m.plan) || m.plan <= 0)))) throw new Error('Неверная запись приёма препарата');
   }
   return days;
 }
@@ -161,7 +176,13 @@ export function parseImport(text) {
   const t = text.replace(/^\uFEFF/, '').trimStart();
   if (t.startsWith('{') || t.startsWith('[')) {
     const data = JSON.parse(t);
-    return { days: parseBackup(t), custom: Array.isArray(data.custom_tags) ? data.custom_tags : [] };
+    const days = parseBackup(t);
+    if (data.settings != null && (typeof data.settings !== 'object' || Array.isArray(data.settings))) throw new Error('Неверные настройки');
+    if (data.settings?.section_order && (!Array.isArray(data.settings.section_order) || data.settings.section_order.some(id => typeof id !== 'string'))) throw new Error('Неверный порядок секций');
+    if (data.settings?.sections && (typeof data.settings.sections !== 'object' || Array.isArray(data.settings.sections))) throw new Error('Неверные настройки карточек');
+    if (data.settings?.medications && (!Array.isArray(data.settings.medications) || data.settings.medications.some(m => !m || typeof m.id !== 'string' || typeof m.name !== 'string' || (m.plan != null && (!Number.isFinite(m.plan) || m.plan <= 0))))) throw new Error('Неверные настройки препаратов');
+    const extra = Array.isArray(data) ? {} : Object.fromEntries(Object.entries(data).filter(([k]) => !['days','custom_tags','format','version','exported_at','settings'].includes(k)));
+    return { days, custom: Array.isArray(data.custom_tags) ? data.custom_tags : [], settings: data.settings, extra };
   }
   return tablesToHistory([csvRows(t)]);
 }
