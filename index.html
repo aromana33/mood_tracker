@@ -16,7 +16,7 @@
     // Сохранённая тема до первой отрисовки, чтобы не мигала тема по умолчанию.
     try {
       const t = localStorage.getItem('theme');
-      if (/^b[1-6]$/.test(t)) document.documentElement.dataset.theme = t;
+      if (/^b[1-8]$/.test(t)) document.documentElement.dataset.theme = t;
     } catch (e) {}
   </script>
 </head>

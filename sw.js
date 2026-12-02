@@ -1,13 +1,14 @@
 // Network-first: при наличии сети всегда берём свежие файлы и обновляем кэш,
 // без сети отдаём последнюю сохранённую версию. Так правки доезжают до телефона сами.
-// VERSION поднимать при изменении списка FILES.
-const VERSION = 'v4';
+// VERSION поднимать при каждом выпуске. IndexedDB здесь не затрагивается.
+const VERSION = 'tracker-v8';
 const FILES = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './js/app.js',
+  './js/journal.js',
   './js/db.js',
   './js/dates.js',
   './js/schema.js',
@@ -28,14 +29,14 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith('tracker-') || /^v[1-4]$/.test(k)) && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== location.origin || !FILES.some(path => new URL(path, self.registration.scope).pathname === url.pathname)) return;
   e.respondWith(
     fetch(e.request, { cache: 'no-cache' })
       .then((res) => {

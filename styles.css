@@ -423,3 +423,83 @@ textarea:focus, input:focus { outline: 2px solid var(--on); outline-offset: -2px
 .emoji-pick { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
 .emoji-pick button { width: 38px; height: 38px; border-radius: 10px; font-size: 20px; background: var(--chip-bg, var(--bg)); }
 .custom-list { margin-top: 12px; }
+
+/* Ежедневный дневник: компактные сворачиваемые карточки. */
+.cycle-subtitle { margin: -4px 4px 18px; color: var(--accent); font-size: 15px; }
+.diary-section { padding: 0; overflow: hidden; background: var(--card); }
+.diary-section > summary { display: flex; align-items: center; gap: 14px; padding: 19px 17px; cursor: pointer; list-style: none; min-height: 88px; }
+.diary-section > summary::-webkit-details-marker { display: none; }
+.section-icon { color: var(--tone-ink, var(--accent)); flex: 0 0 27px; height: 27px; }
+.section-icon svg { width: 27px; height: 27px; }
+.section-heading { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.section-title { font-size: 18px; font-weight: 600; }
+.section-summary { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chevron { color: var(--muted); font-size: 23px; transition: transform .15s; }
+.diary-section[open] > summary .chevron { transform: rotate(180deg); }
+.section-body { padding: 0 17px 20px; }
+.section-body > .label:first-child { margin-top: 0; }
+.section-body .card { padding: 0; margin: 0 0 16px; background: none; box-shadow: none; }
+.section-body .hero { margin: 16px 0; }
+.diary-section .chips { gap: 8px; }
+.diary-section .chip { font-size: 14px; padding: 10px 12px; flex: 0 1 auto; background: var(--soft); border: 1px solid color-mix(in srgb,var(--text) 9%,transparent); }
+.diary-section .chip.on { background: var(--tone, var(--accent)); color: var(--on-tone, #fff); border-color: transparent; }
+.medication { padding: 16px 0; border-top: 1px solid color-mix(in srgb,var(--text) 10%,transparent); }
+.medication:first-child { border-top: 0; padding-top: 2px; }
+.med-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.med-title span { font-size: 14px; color: var(--muted); }
+.med-progress { height: 5px; background: var(--soft); border-radius: 9px; margin-bottom: 14px; overflow: hidden; }
+.med-progress span { height: 100%; display: block; background: var(--t2); }
+.medication > .chip { margin-top: 8px; }
+.pain-details { margin-top: 16px; font-size: 14px; }
+.pain-details summary { padding: 12px 0; cursor: pointer; }
+.pain-details label { display: grid; gap: 8px; }
+.pain-details input { width: 100%; }
+.tag-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.custom-list .row { align-items: flex-start; flex-direction: column; gap: 10px; }
+select { font: inherit; max-width: 100%; padding: 8px; border: 1px solid color-mix(in srgb,var(--text) 15%,transparent); border-radius: 10px; color: var(--text); background: var(--card); }
+.import-mode { display: block; margin: 14px 0; font-size: 14px; }
+.import-mode select { display: block; margin-top: 8px; width: 100%; }
+button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.diary-section.tone-1 { --tone: var(--t1); --tone-ink: var(--t1-ink); }
+.diary-section.tone-2 { --tone: var(--t2); --tone-ink: var(--t2-ink); }
+.diary-section.tone-3 { --tone: var(--t3); --tone-ink: var(--t3-ink); }
+@media (max-width: 380px) { .diary-section > summary { padding: 16px 13px; gap: 10px; } .section-body { padding: 0 13px 18px; } }
+.top-title { font-size: clamp(22px, 5.7vw, 28px); }
+.diary-section .chip.on { color: var(--text); background: color-mix(in srgb,var(--tone) 40%,var(--card)); box-shadow: inset 0 0 0 1.5px var(--tone); }
+.sleep-times { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.sleep-times label { display: grid; gap: 7px; color: var(--muted); font-size: 14px; min-width: 0; }
+.sleep-times input { width: 100%; min-width: 0; padding: 12px; background: var(--soft); border: 1px solid color-mix(in srgb,var(--text) 12%,transparent); border-radius: 12px; }
+.compact-cycle { margin: -4px 0 18px; }
+.compact-cycle .ring-wrap { width: min(220px,70vw); }
+.compact-cycle .rt-main { font-size: 17px; }
+.compact-cycle .rt-date { font-size: 11px; }
+.compact-cycle .rt-sub { font-size: 11px; }
+.compact-cycle .ring-day { width: 36px; height: 36px; }
+.compact-cycle .ring-day b { font-size: 14px; }
+.compact-cycle .hero-next, .compact-cycle .small { font-size: 12px; margin: 4px 0; }
+.tag-manager > summary, .settings-details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.tag-manager-body { margin-top: 16px; }
+.settings-details { margin: 20px 0; }
+.settings-details .row { gap: 12px; }
+/* Голубые темы имеют собственный светлый/тёмный режим независимо от ОС. */
+[data-theme="b7"] {
+  color-scheme: dark;
+  --base: #1b222b; --bg: #0e141b; --card: #1b222b; --text: #edf4fc; --muted: #9cacc0;
+  --accent: #60b5f7; --soft: rgba(165,210,255,.07);
+  --cy-a: #243f59; --cy-b: #203b50;
+  --t1: #60b5f7; --t1-bg: #223b52; --t1-ink: #85c9ff;
+  --t2: #67b4d7; --t2-bg: #213947; --t2-ink: #8bcde9;
+  --t3: #7d9de2; --t3-bg: #28334c; --t3-ink: #a4bef3;
+  --ring-soft: #293442; --ring-passed: #4a6781;
+}
+[data-theme="b8"] {
+  color-scheme: light;
+  --base: #ffffff; --bg: #f2f7fc; --card: #ffffff; --text: #182b3d; --muted: #61798e;
+  --accent: #147dca; --soft: #f0f6fc;
+  --cy-a: #d3eaff; --cy-b: #dcf2fa;
+  --t1: #298ed7; --t1-bg: #dceeff; --t1-ink: #176ea9;
+  --t2: #328eae; --t2-bg: #def1f7; --t2-ink: #22708d;
+  --t3: #5b86ce; --t3-bg: #e4ecfc; --t3-ink: #3c65a5;
+  --ring-soft: #e8f0f7; --ring-passed: #a4c5df;
+}
+[hidden] { display: none !important; }
