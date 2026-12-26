@@ -2,7 +2,7 @@ import { FIELDS, WORK_FIELDS, SLOTS, sleepMinutes, settings } from './journal.js
 // Экспорт для аналитики (CSV) и полный бэкап (JSON).
 
 import { addDays, diffDays, today } from './dates.js';
-import { ALL_TAGS, FLOW_IDS, TOPICS, isEmptyDay } from './schema.js';
+import { ALL_TAGS, FLOW_IDS, TOPICS, canonicalTag, isEmptyDay } from './schema.js';
 import { phaseOf, stats } from './cycle.js';
 
 export const BACKUP_FORMAT = 'tracker-backup';
@@ -70,6 +70,7 @@ export function daysCSV(days) {
     ...ALL_TAGS.map((t) => t.id),
     'appetite', 'libido', 'food_amount', 'water_glasses',
     'workouts_count', 'workout_minutes', 'workout_max_intensity', 'workout_types',
+    'history_added','anxiety_any','couple_time_any',
     ...Object.keys(FIELDS), 'sleep_bedtime', 'sleep_wake_time', 'medications', 'symptom_details', 'extra_tags', 'note',
     'time_in_bed_minutes', 'work_location', 'libido_effective', 'mood_mean_1_3',
   ];
@@ -90,6 +91,9 @@ export function daysCSV(days) {
       d ? w.length : '', d ? w.reduce((s, x) => s + (Number(x.minutes) || 0), 0) : '',
       w.length ? Math.max(...w.map((x) => Number(x.intensity) || 0)) : '',
       [...new Set(w.map((x) => x.type))].join('|'),
+      d && Array.isArray(d.history_added) ? d.history_added.filter(x => x && typeof x.field === "string").map(x => x.field+'='+x.value).join('|') : '',
+      d ? Number(d.tags.some(id => ['anxiety','c_trevozhnost'].includes(id))) : '',
+      d ? Number(d.tags.some(id => ['couple_time','home_together','date_night'].includes(id))) : '',
       ...Object.keys(FIELDS).map(key => d?.[key] ?? (key === 'alcohol_amount' && d?.tags.includes('food_alcohol') ? 'unknown' : '')),
       d?.sleep_bedtime ?? '', d?.sleep_wake_time ?? '',
       d ? JSON.stringify(d.medications || {}) : '', d ? JSON.stringify(d.symptom_details || {}) : '',
@@ -192,11 +196,61 @@ export function tablesToHistory(tables) {
 
 const csvRows = (text) => text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(/[,;]/).map((c) => c.trim()));
 
+// Дополнения хранят только предлагаемые отметки. Они не могут заменить день,
+// изменить настройки или создать запись на отсутствующую дату.
+const addFields = new Set([...SLOTS.flatMap(([slot]) => ['mood_'+slot,'energy_'+slot]), ...WORK_FIELDS, 'recovery']);
+function readAdditions(data) {
+  if (data.version !== 1 || !Array.isArray(data.items) || !data.items.length)
+    throw new Error('Проверь формат дополнений');
+  const seen = new Set();
+  for (const item of data.items) {
+    const {date,field,value,hint,review} = item || {};
+    const validDate = typeof date === 'string' && ISO.test(date) && Number.isFinite(Date.parse(date))
+      && new Date(date).toISOString().slice(0,10) === date;
+    const validValue = typeof value === 'string' && (field === 'tag'
+      ? ALL_TAGS.some(t => t.id === value)
+      : addFields.has(field) && FIELDS[field][1].some(([id]) => id === value) && value !== 'none');
+    if (!validDate || !validValue || typeof hint !== 'string' || typeof review !== 'boolean')
+      throw new Error('Неверная дата, поле или тег в дополнениях');
+    const key = date+'|'+field+(field === 'tag' ? '|'+value : '');
+    if (seen.has(key)) throw new Error('Повтор отметки в дополнениях');
+    seen.add(key);
+  }
+  return {additions:data.items};
+}
+
+export function pendingAdditions(days, items) {
+  const byDate = new Map(days.map(d => [d.date,d]));
+  return items.filter(({date,field,value}) => {
+    const d = byDate.get(date);
+    if (!d) return false;
+    if (d.workload === 'none' && (WORK_FIELDS.includes(field) || (field === 'tag' && officeTags.has(value)))) return false;
+    if (field !== 'tag') return d[field] == null || d[field] === '';
+    return !d.tags.some(id => canonicalTag(id) === canonicalTag(value));
+  });
+}
+
+export function supplementDays(days, items) {
+  const byDate = new Map(days.map(d => [d.date,d]));
+  const changed = new Map();
+  for (const {date,field,value} of pendingAdditions(days,items)) {
+    const d = changed.get(date) || structuredClone(byDate.get(date));
+    if (field === 'tag') d.tags.push(value);
+    else d[field] = value;
+    if (!Array.isArray(d.history_added)) d.history_added = [];
+    d.history_added.push({field,value});
+    changed.set(date,d);
+  }
+  return [...changed.values()];
+}
+
+
 // Определяет формат файла по содержимому: JSON-бэкап или CSV с историей.
 export function parseImport(text) {
   const t = text.replace(/^\uFEFF/, '').trimStart();
   if (t.startsWith('{') || t.startsWith('[')) {
     const data = JSON.parse(t);
+    if (data?.format === 'tracker-additions') return readAdditions(data);
     const days = parseBackup(t);
     if (data.settings != null && (typeof data.settings !== 'object' || Array.isArray(data.settings))) throw new Error('Неверные настройки');
     if (data.settings?.section_order && (!Array.isArray(data.settings.section_order) || data.settings.section_order.some(id => typeof id !== 'string'))) throw new Error('Неверный порядок секций');

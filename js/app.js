@@ -6,7 +6,7 @@ import {
   TOPICS, TAG_GROUPS, ALL_TAGS, TAG_LABEL, WORKOUT_FEEL, WORKOUT_TYPES,
 } from './schema.js';
 import { dayInfo, fertilityOf, forecast, position, stats } from './cycle.js';
-import { backupJSON, daysCSV, parseImport, saveFile, tablesToHistory, workoutsCSV } from './export.js';
+import { backupJSON, daysCSV, parseImport, pendingAdditions, supplementDays, saveFile, tablesToHistory, workoutsCSV } from './export.js';
 import { readXlsx } from './xlsx.js';
 import { addCustom, customTags, loadCustom, mergeCustom, removeCustom, updateCustom, moveCustom } from './custom.js';
 
@@ -498,6 +498,11 @@ function renderToday() {
 async function updateDay(fn, rerender = true, date = state.date) {
   const day = db.get(date);
   fn(day);
+  if (Array.isArray(day.history_added)) {
+    day.history_added = day.history_added.filter(x => x && (x.field === 'tag'
+      ? day.tags.includes(x.value) : day[x.field] === x.value));
+    if (!day.history_added.length) delete day.history_added;
+  }
   await db.put(day);
   if (rerender) render();
 }
@@ -873,6 +878,62 @@ function customCard() {
     </div></details>`;
 }
 
+function reviewAdditions(items) {
+  const current = db.all();
+  const dates = new Set(current.map(d => d.date));
+  const pending = pendingAdditions(current,items);
+  const missing = new Set(items.filter(item => !dates.has(item.date)).map(item => item.date));
+  if (!pending.length) {
+    alert(missing.size ? 'Подходящих записей нет. Открой дневник с прежней иконки и проверь, что история на месте.'
+      : 'Дополнять нечего. Все отметки уже есть или заполнены иначе.');
+    return;
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'history-review';
+  dialog.setAttribute('aria-labelledby','history-title');
+  let previous = '';
+  const rows = pending.map(({date,field,value,hint,review},i) => {
+    const heading = date === previous ? '' : `<h3>${date.split('-').reverse().join('.')}</h3>`;
+    previous = date;
+    const label = field === 'tag' ? variantLabel(TAG_LABEL[value]) :
+      FIELDS[field][0]+' · '+variantLabel(FIELDS[field][1].find(([id]) => id === value)[1]);
+    return `${heading}<label><input type="checkbox" value="${i}" ${review ? '' : 'checked'}>
+      <span>${esc(label)}<small>${review ? 'Проверь · ' : ''}${esc(hint)}</small></span></label>`;
+  }).join('');
+  dialog.innerHTML = `<h2 id="history-title">Дополнить историю</h2>
+    <div class="history-scroll"><p class="small">Только новые теги и пустые поля. Проверь отметки по заметкам и убери лишние.
+    Существующие ответы и настройки сохранятся независимо от режима импорта.</p>
+    ${missing.size ? `<p>Пропущено дат без записи на устройстве · ${missing.size}</p>` : ''}${rows}</div>
+    <div class="history-actions"><button type="button">Отмена</button><button type="button" class="btn"></button></div>`;
+  const boxes = [...dialog.querySelectorAll('input')];
+  const [cancel,apply] = dialog.querySelectorAll('button');
+  const selected = () => boxes.filter(box => box.checked).map(box => pending[Number(box.value)]);
+  function refresh() {
+    const count = selected().length;
+    apply.disabled = !count;
+    apply.textContent = 'Добавить · '+count;
+  }
+  refresh();
+  dialog.addEventListener('change',refresh);
+  dialog.addEventListener('close', () => dialog.remove(),{once:true});
+  cancel.onclick = () => dialog.close();
+  apply.onclick = () => {
+    const selection = selected();
+    dialog.close();
+    enqueue(async () => {
+      const updated = supplementDays(db.all(),selection);
+      if (!updated.length) return toast('Новых отметок нет');
+      await db.snapshot();
+      await db.putMany(updated);
+      render();
+      toast('Дополнено дней · '+updated.length);
+    });
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+
 function renderSettings() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   view.innerHTML = `
@@ -898,6 +959,7 @@ function renderSettings() {
     </section>
     <section class="card tone-2">
       <h2>Импорт</h2>
+      <p class="small"><b>Дополнить историю</b> · выбери JSON с дополнениями. Перед сохранением можно проверить каждую отметку. Настройки ниже относятся только к полным копиям.</p>
       <p class="muted small">Подходит таблица из Flo (.xlsx или .csv) с колонками «Начало месячных», «Конец месячных»
       и «Дата секса» (или start_date, end_date, sex_date), а также JSON-бэкап этого приложения.
       По умолчанию добавляются только отсутствующие даты. Для восстановления изменённых дней выбери замену. Перед импортом сохраняется локальная копия.</p>
@@ -926,8 +988,8 @@ function renderSettings() {
       <p class="muted small">В Safari нажми «Поделиться» → «На экран Домой». Так приложение откроется на весь экран и будет работать офлайн.</p>
     </section>`}
     <section class="card">
-      <h2>Данные · версия 2</h2><button class="btn ghost" data-act="refresh-app">Проверить обновление</button>
-      <div class="stack"><button class="btn ghost" data-act="recovery-export" data-val="before-v2">Скачать копию до обновления</button><button class="btn ghost" data-act="recovery-export" data-val="before-import">Скачать копию до последнего импорта</button></div>
+      <h2>Данные · v11</h2><button class="btn ghost" data-act="refresh-app">Проверить обновление</button>
+      <div class="stack"><button class="btn ghost" data-act="recovery-export" data-val="before-v2">Скачать копию до версии 2</button><button class="btn ghost" data-act="recovery-export" data-val="before-import">Скачать копию до последнего импорта</button></div>
       <p class="small"><b>В этом браузере:</b> ${dataSummary()}</p>
       <p class="muted small">Все записи хранятся только на этом устройстве и никуда не отправляются.
       У каждого браузера и телефона своё хранилище: импорт в одном не появится в другом.
@@ -944,6 +1006,10 @@ function renderSettings() {
       const data = /\.xlsx$/i.test(file.name)
         ? tablesToHistory((await readXlsx(await file.arrayBuffer())).map((sh) => sh.rows))
         : parseImport(await file.text());
+      if (data.additions) {
+        reviewAdditions(data.additions);
+        return;
+      }
       if (data.days) {
         const replace = document.getElementById('import-mode').value === 'replace';
         const restoreSettings = document.getElementById('import-settings').checked;
@@ -968,8 +1034,9 @@ function renderSettings() {
       render();
     } catch (err) {
       toast(`Не получилось: ${err.message}`);
+    } finally {
+      e.target.value = '';
     }
-    e.target.value = '';
   });
 }
 

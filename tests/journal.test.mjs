@@ -71,3 +71,45 @@ test('Явный режим препарата важнее начальной �
   assert.equal(asNeeded({id:'magne_b6'}),false);
   assert.equal(asNeeded({id:'custom',mode:'as_needed'}),true);
 });
+
+import {pendingAdditions, supplementDays} from '../js/export.js';
+
+const item = (field,value) => ({date:today(),field,value,hint:'Тест',review:false});
+const parseItems = items => parseImport(JSON.stringify({format:'tracker-additions',version:1,items})).additions;
+
+test('Дополнения не затирают ответы и не создают даты. Повторный импорт безопасен', () => {
+  const d = {...emptyDay(today()),mood_day:'low',tags:['hugs','c_trevozhnost'],note:'новая запись',extra:42};
+  const items = parseItems([item('tag','hugs'),item('tag','anxiety'),item('tag','reading'),
+    item('mood_day','high'),item('mood_morning','normal')]);
+  const [next] = supplementDays([d],items);
+  assert.equal(next.mood_day,'low');
+  assert.equal(next.mood_morning,'normal');
+  assert.equal(d.mood_morning,null);
+  assert.deepEqual(next.tags,[...d.tags,'reading']);
+  assert.equal(next.note,d.note);
+  assert.equal(next.extra,42);
+  assert.equal(next.history_added.length,2);
+  assert.equal(pendingAdditions([next],items).length,0);
+  assert.deepEqual(supplementDays([],items),[]);
+  assert.deepEqual(supplementDays([next],items),[]);
+});
+
+test('Для выходного пропускаются предложения о работе', () => {
+  const d = {...emptyDay(today()),workload:'none'};
+  assert.deepEqual(pendingAdditions([d],[item('emotional_load','high'),item('tag','many_meetings')]),[]);
+});
+
+test('Дополнения проверяют даты, поля, значения и уникальность', () => {
+  for (const invalid of [item('note','x'),item('tag','bad_tag'),item('mood_day','invalid'),
+    {...item('tag','hugs'),date:'2025-02-29'},item('medications','x'),item('__proto__','x')]) {
+    assert.throws(()=>parseItems([invalid]));
+  }
+  assert.throws(()=>parseItems([item('mood_day','low'),item('mood_day','high')]));
+});
+
+test('Время вдвоём и тревожность можно считать без двойного учёта', () => {
+  const data = row({tags:['home_together','couple_time','anxiety']});
+  assert.equal(data.couple_time_any,'1');
+  assert.equal(data.anxiety_any,'1');
+  assert.equal(row({tags:['couple_time']}).home_together,'0');
+});
