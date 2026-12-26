@@ -99,18 +99,28 @@ function segmented(name, options, value) {
     .join('')}</div>`;
 }
 
+function cycleCaption(pos) {
+  if (isMale() || !pos) return weekday(state.date);
+  const date = human(pos.nextStart).replace(' ', '\u00a0');
+  let next = `Месячные около ${date}`;
+  if (pos.recordedNext) next = `Следующие месячные с ${date}`;
+  else if (pos.late) next = `Прогноз был на ${date}`;
+  else if (pos.daysToNext === 0) next = 'Месячные ожидаются сегодня';
+  return `<span>${pos.dayN}-й день цикла</span><span>${next}</span>`;
+}
+
 function topBar(day,pos) {
   const current = state.date === today();
-  const cycle = !isMale() && pos ? ` · ${pos.dayN}-й день цикла` : '';
   return `<header class="top">
     <div class="date-caption">
       <div class="top-title">${current ? 'Сегодня, ' : ''}${human(state.date)}</div>
-      <div class="muted small">${weekday(state.date)}${cycle}</div>
+      ${current ? '' : '<button class="link-inline" data-act="to-today">Сегодня</button>'}
     </div>
     <button class="icon-btn note-trigger ${day.note?.trim() ? 'marked' : ''}" data-act="note-open" aria-label="Заметка дня">
       ${svg('<path d="M14 5l5 5M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/>')}
     </button>
     <button class="icon-btn" data-act="open-cal" aria-label="Календарь">${ICON.calendar}</button>
+    <div class="cycle-caption">${cycleCaption(pos)}</div>
   </header>`;
 }
 
@@ -120,21 +130,26 @@ function weekPage(monday, st, fc, byDate) {
   return `<div class="week-page" data-monday="${monday}">${WEEK_LETTERS.map((letter,i) => {
     const date = addDays(monday,i);
     const d = byDate.get(date);
-    const {cls,cd,mark} = dateLook(date,d,st,fc,t);
+    const {cls,mark} = dateLook(date,d,st,fc,t);
     if (date === state.date) cls.push('selected');
     return `<button class="day-cell wd ${cls.join(' ')}" aria-label="${human(date)} ${date.slice(0,4)}${date === state.date ? ', выбранный день' : ''}" aria-pressed="${date === state.date}" ${date > t && !d ? 'disabled' : `data-act="pick" data-date="${date}"`}>
-      <span class="wd-name">${date === t ? 'сег.' : letter}</span><span class="num">${cd}${parse(date).getDate()}</span>${mark}</button>`;
+      <span class="wd-name">${letter}</span><span class="num">${parse(date).getDate()}</span>${mark}</button>`;
   }).join('')}</div>`;
 }
 function weekStrip(st,fc,byDate) {
   const monday = addDays(state.date,-((parse(state.date).getDay()+6)%7));
-  return `<section class="day-picker" aria-label="Выбор дня"><div class="day-picker-heading"><span id="week-range">${human(monday)} — ${human(addDays(monday,6))}</span><button class="link-inline" data-act="to-today">Сегодня</button></div><div class="week-carousel">
+  return `<section class="day-picker" aria-label="Выбор дня">
+    <div class="week-context" hidden><span></span>${state.date === today() ? '<button class="link-inline" data-act="to-today">Сегодня</button>' : ''}</div>
+    <div class="week-carousel">
     <button class="wk-nav" data-act="scroll-week" data-val="-1" aria-label="Прошлая неделя">‹</button>
     <div class="week-scroll" aria-label="Недели, прокрутка влево и вправо">${Array.from({length:5},(_,i)=>weekPage(addDays(monday,(i-2)*7),st,fc,byDate)).join('')}</div>
     <button class="wk-nav" data-act="scroll-week" data-val="1" aria-label="Следующая неделя">›</button></div></section>`;
 }
 function setupWeekStrip(st,fc,byDate) {
   const strip = view.querySelector('.week-scroll');
+  const context = view.querySelector('.week-context');
+  const label = context.querySelector('span');
+  let lastMonday;
   strip.scrollLeft = strip.clientWidth*2;
   let frame;
   const refresh = () => {
@@ -143,7 +158,19 @@ function setupWeekStrip(st,fc,byDate) {
     const pages = [...strip.children];
     const index = Math.max(0,Math.min(pages.length-1,Math.round(strip.scrollLeft/width)));
     const monday = pages[index].dataset.monday;
-    view.querySelector('#week-range').textContent = `${human(monday)} — ${human(addDays(monday,6))}`;
+    // Подсказка о месяце нужна только при просмотре другой недели.
+    if (monday !== lastMonday) {
+      lastMonday = monday;
+      const sunday = addDays(monday,6);
+      context.hidden = monday <= state.date && state.date <= sunday;
+      if (!context.hidden) {
+        const month = iso => MONTHS[parse(iso).getMonth()];
+        const year = iso => iso.slice(0,4);
+        const first = year(monday) === year(sunday) ? '' : ' ' + year(monday);
+        const end = month(monday) === month(sunday) ? '' : ' / ' + month(sunday);
+        label.textContent = month(monday) + first + end + ' ' + year(sunday);
+      }
+    }
     // Добавляем недели по мере приближения к краям, не ограничивая историю.
     if (strip.scrollLeft < width) {
       const first = pages[0].dataset.monday;
@@ -203,13 +230,14 @@ function hero(st, day) {
   let main;
   if (!pos) main = 'Отметь первый день месячных';
   else if (isFlow(day)) main = `Месячные: день ${pos.dayN}`;
-  else if (pos.late) main = `Месячные опаздывают на ${daysWord(pos.dayN - st.cycleLen)}`;
+  else if (pos.recordedNext) main = `До следующих месячных ${daysWord(pos.daysToNext)}`;
+  else if (pos.late) main = `С даты прогноза прошло ${daysWord(-pos.daysToNext)}`;
   else if (pos.daysToNext === 0) main = 'Месячные ожидаются сегодня';
   else main = `Месячные через ${daysWord(pos.daysToNext)}`;
   const sub = pos ? '' : 'Или импортируй историю в настройках';
   const next = pos && !pos.late
-    ? `<p class="hero-next">Следующие месячные: ${human(pos.nextStart)}${st.spread ? ` ± ${st.spread} дн.` : ''}</p>` : '';
-  const hint = pos && !st.reliable ? '<p class="muted small center">Пока циклов меньше двух, считаю по 28 дням.</p>' : '';
+    ? `<p class="hero-next">Следующие месячные: ${human(pos.nextStart)}${!pos.recordedNext && st.spread ? ` ± ${st.spread} дн.` : ''}</p>` : '';
+  const hint = pos && !pos.recordedNext && !st.reliable ? '<p class="muted small center">Пока циклов меньше двух, считаю по 28 дням.</p>' : '';
   return `<section class="hero">
     <div class="ring-wrap">${cycleRing(st, pos)}
       <div class="ring-text">
@@ -1086,7 +1114,7 @@ function renderSettings() {
       <p class="muted small">В Safari нажми «Поделиться» → «На экран Домой». Так приложение откроется на весь экран и будет работать офлайн.</p>
     </section>`}
     <section class="card">
-      <h2>Данные · v12</h2><button class="btn ghost" data-act="refresh-app">Проверить обновление</button>
+      <h2>Данные · v13</h2><button class="btn ghost" data-act="refresh-app">Проверить обновление</button>
       <div class="stack"><button class="btn ghost" data-act="recovery-export" data-val="before-v2">Скачать копию до версии 2</button><button class="btn ghost" data-act="recovery-export" data-val="before-import">Скачать копию до последнего импорта</button></div>
       <p class="small"><b>В этом браузере:</b> ${dataSummary()}</p>
       <p class="muted small">Все записи хранятся только на этом устройстве и никуда не отправляются.

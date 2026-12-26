@@ -79,14 +79,17 @@ export function position(date, st) {
   const start = [...st.periods].reverse().find((p) => p.start <= date)?.start;
   if (!start) return null;
   const dayN = diffDays(start, date) + 1;
-  const next = addDays(start, st.cycleLen);
+  // В завершённом цикле уже есть точная дата следующей записи.
+  const recordedNext = st.periods.find(p => p.start > date)?.start ?? null;
+  const next = recordedNext ?? addDays(start, st.cycleLen);
   return {
     start,
     dayN,
     phase: phaseOf(dayN, st.cycleLen, st.periodLen),
+    recordedNext,
     nextStart: next,
     daysToNext: diffDays(date, next),
-    late: dayN > st.cycleLen,
+    late: date > next,
   };
 }
 

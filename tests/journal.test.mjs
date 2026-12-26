@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {today} from '../js/dates.js';
+import {position, stats} from '../js/cycle.js';
 import {emptyDay, ALL_TAGS, TOPICS, TAG_GROUPS} from '../js/schema.js';
 import {sleepMinutes, SLOTS, FIELDS, asNeeded, startSection, sectionOrder, markedSections, fillMissing} from '../js/journal.js';
 import {daysCSV, parseImport} from '../js/export.js';
@@ -146,4 +147,21 @@ test('Точки разделяют утренние ответы, вечерн�
   assert.deepEqual(marks({tags:['mental_fatigue','home_together']}),['rest','summary']);
   assert.deepEqual(marks({note:'Текст',workload:'none',period_auto:true,period:'normal'}),['summary','work']);
   assert.deepEqual(marks({tags:['right_shoulder_pain','calm'],energy_day:'high'}),['body','mood','summary']);
+});
+
+test('В шапке видна дата следующей записи, если цикл уже завершён', () => {
+  const st = stats(['2024-10-01','2024-10-30','2024-11-28','2024-12-29']
+    .map(date => ({date,period:'normal'})));
+  assert.equal(position('2024-09-10',st),null);
+  const historical = position('2024-12-28',st);
+  assert.equal(historical.recordedNext,'2024-12-29');
+  assert.equal(historical.nextStart,historical.recordedNext);
+  assert.equal(historical.daysToNext,1);
+  assert.equal(historical.late,false);
+  const current = position('2025-01-03',st);
+  assert.equal(current.dayN,6);
+  assert.equal(current.recordedNext,null);
+  assert.equal(current.nextStart,'2025-01-27');
+  assert.equal(position('2025-01-27',st).late,false);
+  assert.equal(position('2025-01-28',st).late,true);
 });
