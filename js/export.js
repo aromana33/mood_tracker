@@ -1,8 +1,8 @@
-import { FIELDS, settings } from './journal.js';
+import { FIELDS, WORK_FIELDS, SLOTS, sleepMinutes, settings } from './journal.js';
 // Экспорт для аналитики (CSV) и полный бэкап (JSON).
 
 import { addDays, diffDays, today } from './dates.js';
-import { ALL_TAGS, FLOW_IDS } from './schema.js';
+import { ALL_TAGS, FLOW_IDS, TOPICS, isEmptyDay } from './schema.js';
 import { phaseOf, stats } from './cycle.js';
 
 export const BACKUP_FORMAT = 'tracker-backup';
@@ -42,6 +42,25 @@ function cycleInfo(days) {
   };
 }
 
+const officeTags = new Set(TOPICS.work.flatMap(([,tags]) => tags.split(' ')));
+officeTags.delete('stress');
+officeTags.add('c_trudogolizm');
+officeTags.add('work_disconnect');
+function derivedValues(d) {
+  if (!d) return ['', '', '', ''];
+  const home = d.tags.includes('c_rabotala_iz_doma');
+  const working = d.workload !== 'none' && (WORK_FIELDS.some(k => d[k]) || d.tags.some(id => officeTags.has(id)));
+  // Только в аналитике. Импортированные даты цикла сами по себе не считаются заполненным дневником.
+  const filled = !isEmptyDay({...d,period:null,period_auto:false,tags:d.tags.filter(id => id !== 'sex')});
+  const scores = SLOTS.map(([slot]) => ({low:1,normal:2,high:3})[d['mood_'+slot]]).filter(Boolean);
+  return [
+    sleepMinutes(d.sleep_bedtime,d.sleep_wake_time),
+    working ? (home ? 'home' : 'office') : '',
+    d.libido ?? (filled ? 'none' : ''),
+    scores.length === 3 ? (scores.reduce((a,b) => a+b,0)/3).toFixed(2) : '',
+  ];
+}
+
 // Одна строка — один день, сплошной диапазон от первой записи до сегодня.
 // Незаполненные дни тоже есть (logged=0), чтобы в анализе не путать «не было» и «не отметила».
 export function daysCSV(days) {
@@ -52,6 +71,7 @@ export function daysCSV(days) {
     'appetite', 'libido', 'food_amount', 'water_glasses',
     'workouts_count', 'workout_minutes', 'workout_max_intensity', 'workout_types',
     ...Object.keys(FIELDS), 'sleep_bedtime', 'sleep_wake_time', 'medications', 'symptom_details', 'extra_tags', 'note',
+    'time_in_bed_minutes', 'work_location', 'libido_effective', 'mood_mean_1_3',
   ];
   if (!days.length) return toCSV(header, []);
   const byDate = new Map(days.map((d) => [d.date, d]));
@@ -74,6 +94,7 @@ export function daysCSV(days) {
       d?.sleep_bedtime ?? '', d?.sleep_wake_time ?? '',
       d ? JSON.stringify(d.medications || {}) : '', d ? JSON.stringify(d.symptom_details || {}) : '',
       d ? d.tags.filter(id => !ALL_TAGS.some(t => t.id === id)).join('|') : '', d?.note ?? '',
+      ...derivedValues(d),
     ]);
   }
   return toCSV(header, rows);
@@ -180,6 +201,8 @@ export function parseImport(text) {
     if (data.settings != null && (typeof data.settings !== 'object' || Array.isArray(data.settings))) throw new Error('Неверные настройки');
     if (data.settings?.section_order && (!Array.isArray(data.settings.section_order) || data.settings.section_order.some(id => typeof id !== 'string'))) throw new Error('Неверный порядок секций');
     if (data.settings?.sections && (typeof data.settings.sections !== 'object' || Array.isArray(data.settings.sections))) throw new Error('Неверные настройки карточек');
+    if (data.settings?.hidden_fields != null && (!Array.isArray(data.settings.hidden_fields) ||
+        data.settings.hidden_fields.some(k => typeof k !== 'string'))) throw new Error('Неверные настройки полей');
     if (data.settings?.medications && (!Array.isArray(data.settings.medications) || data.settings.medications.some(m => !m || typeof m.id !== 'string' || typeof m.name !== 'string' || (m.plan != null && (!Number.isFinite(m.plan) || m.plan <= 0))))) throw new Error('Неверные настройки препаратов');
     const extra = Array.isArray(data) ? {} : Object.fromEntries(Object.entries(data).filter(([k]) => !['days','custom_tags','format','version','exported_at','settings'].includes(k)));
     return { days, custom: Array.isArray(data.custom_tags) ? data.custom_tags : [], settings: data.settings, extra };

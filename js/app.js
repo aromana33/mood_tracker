@@ -1,9 +1,9 @@
-import { isMale, variantLabel, FEMALE_SPECIFIC_TAGS, FIELDS, SECTIONS, sectionOrder, settings, setSettings, configuredMedications, medicationList, medRecord, sleepMinutes } from './journal.js';
+import { SLOTS, WORK_FIELDS, asNeeded, isMale, variantLabel, FEMALE_SPECIFIC_TAGS, FIELDS, SECTIONS, sectionOrder, settings, setSettings, configuredMedications, medicationList, medRecord, sleepMinutes } from './journal.js';
 import * as db from './db.js';
 import { addDays, diffDays, human, MONTHS, parse, toISO, today, weekday } from './dates.js';
 import {
   APPETITE, AUTO_PERIOD_DAYS, FLOW_IDS, FOOD_AMOUNT, LIBIDO, PERIOD_FLOW, PERIOD_NORMAL,
-  TAG_GROUPS, ALL_TAGS, TAG_LABEL, WORKOUT_FEEL, WORKOUT_TYPES,
+  TOPICS, TAG_GROUPS, ALL_TAGS, TAG_LABEL, WORKOUT_FEEL, WORKOUT_TYPES,
 } from './schema.js';
 import { dayInfo, fertilityOf, forecast, position, stats } from './cycle.js';
 import { backupJSON, daysCSV, parseImport, saveFile, tablesToHistory, workoutsCSV } from './export.js';
@@ -16,6 +16,7 @@ const state = {
   date: today(),
   calBack: 6, // сколько месяцев назад показывает календарь
   workoutForm: null, // черновик новой тренировки, пока форма открыта
+  openTopics: new Map(),
   tagManagerOpen: false,
   sectionOrderOpen: false,
   tagFilter: 'mood',
@@ -277,21 +278,75 @@ const SECTION_ICONS = {
   note: svg('<path d="M16 4H5v17h14V10M8 8h5M8 12h7M8 16h4M16 3l5 5"/>'),
 };
 function field(key, day) {
+  if (settings().hidden_fields?.includes(key) && day[key] == null &&
+      !(key === 'alcohol_amount' && day.tags.includes('food_alcohol'))) return '';
   const [title, options] = FIELDS[key];
   const value = day[key] ?? (key === 'alcohol_amount' && day.tags.includes('food_alcohol') ? 'unknown' : null);
-  return `<div class="label">${variantLabel(title)}</div>${choiceChips(key, options.map(([id,label]) => ({id,label})), value)}`;
+  const visible = options.filter(([id]) => !(key === 'workload' && id === 'none')
+    && !(key === 'alcohol_amount' && id === 'unknown' && value !== 'unknown'));
+  return `<div class="label">${variantLabel(title)}</div>${choiceChips(key, visible.map(([id,label]) => ({id,label})), value)}`;
 }
+function scale(group, day) {
+  const mood = group === 'mood';
+  const options = FIELDS[group+'_morning'][1];
+  const short = mood ? ['Плохо','Нормально','Хорошо'] : ['Нет сил','Мало','Норма','Бодро','Много'];
+  const header = options.map(([id,label],i) =>
+    `<span title="${variantLabel(label)}">${short[i]}</span>`).join('');
+  return `<div class="ratings ${group}"><div class="rating-head"><span></span>${header}</div>${SLOTS.map(([slot,title]) => {
+    const key = group+'_'+slot;
+    return `<div class="rating-row" role="group" aria-label="${FIELDS[key][0]}">
+      <span>${title}</span>${options.map(([id,label],i) =>
+        `<button data-act="choice" data-field="${key}" data-val="${id}" aria-label="${variantLabel(label)}"
+          aria-pressed="${day[key] === id}">${mood ? ['🙁','😐','🙂'][i] : i+1}</button>`).join('')}
+    </div>`;
+  }).join('')}</div>
+  <div class="quick-fill"><button data-act="fill-normal" data-val="${group}">${mood ? 'Весь день нормально' : 'Обычная энергия весь день'}</button></div>`;
+}
+
 function tagChips(group, day) {
   const g = TAG_GROUPS.find(g => g.id === group);
-  const shown = g.tags.filter(t => t.id !== 'c_trevozhnost' && t.id !== 'food_alcohol' && (!isMale() || !FEMALE_SPECIFIC_TAGS.has(t.id)) && (isMale() || !t.maleOnly || day.tags.includes(t.id)) && (!t.hidden || day.tags.includes(t.id)));
+  const shown = g.tags.filter(t => t.id !== 'c_trevozhnost' && t.id !== 'food_alcohol'
+    && (!isMale() || !FEMALE_SPECIFIC_TAGS.has(t.id)) && (isMale() || !t.maleOnly || day.tags.includes(t.id))
+    && (!t.hidden || day.tags.includes(t.id)));
   const tags = shown.filter((t,i) => shown.findIndex(x => x.label.toLowerCase() === t.label.toLowerCase()) === i);
-  return `<div class="chips">${tags.map(t => {
-    const aliases = ALL_TAGS.filter(x => x.label.toLowerCase() === t.label.toLowerCase()).map(x => x.id);
+  const chips = list => `<div class="chips">${list.map(t => {
+    const aliases = g.tags.filter(x => x.label.toLowerCase() === t.label.toLowerCase()).map(x => x.id);
     if (t.id === 'anxiety') aliases.push('c_trevozhnost');
     const preferred = aliases.find(id => customTags().some(x => x.id === id)) || t.id;
-    return chip({...t,id:preferred,icon: ['mood','energy','work','sex','body'].includes(group) ? '' : t.icon},aliases.some(id => day.tags.includes(id)),'tag',`data-aliases="${esc(aliases.join(','))}"`);
+    return chip({...t,id:preferred,icon:group === 'food' ? t.icon : ''}, aliases.some(id => day.tags.includes(id)), 'tag', `data-aliases="${esc(aliases.join(','))}"`);
   }).join('')}</div>`;
+  if (!TOPICS[group]) return chips(tags);
+  const topics = TOPICS[group].map(([title,ids]) => [title,ids.split(' ')]);
+  const assigned = new Set(topics.flatMap(([,ids]) => ids));
+  topics.push(['Ещё',tags.filter(t => !assigned.has(t.id)).map(t => t.id)]);
+  return topics.map(([title,ids],i) => {
+    const list = tags.filter(t => ids.includes(t.id));
+    if (!list.length) return '';
+    if (isMale() && title === 'Цикл и грудь') title = 'Живот';
+    const key = group+'-'+i;
+    const selected = list.filter(t => day.tags.includes(t.id) || (t.id === 'anxiety' && day.tags.includes('c_trevozhnost')));
+    const open = state.openTopics.get(key) ?? (selected.length > 0 || (i === 0 && ['rest','work','energy'].includes(group)));
+    return `<details class="topic" data-topic="${key}" ${open ? 'open' : ''}>
+      <summary>${title}${selected.length ? `<span>${selected.length}</span>` : ''}</summary>${chips(list)}</details>`;
+  }).join('');
 }
+
+function workBlock(day) {
+  const off = day.workload === 'none';
+  const toggle = chip({id:'none',label:'Не работала'},off,'day-off');
+  if (off) return toggle;
+  return toggle + WORK_FIELDS.map(k => field(k,day)).join('') + tagChips('work',day);
+}
+
+function foodBlock(day) {
+  const opts = APPETITE.filter(o => o.id !== 'normal' || day.appetite === o.id);
+  const amount = FOOD_AMOUNT.filter(o => o.id === 'over' || day.food_amount === o.id);
+  return `<div class="chips food-flags">
+    ${opts.map(o => chip(o,day.appetite === o.id,'choice','data-field="appetite"')).join('')}
+    ${amount.map(o => chip(o,day.food_amount === o.id,'choice','data-field="food_amount"')).join('')}
+  </div>` + tagChips('food',day) + field('alcohol_amount',day);
+}
+
 function groupSummary(group, day, keys = []) {
   const labels = keys.filter(k => day[k] != null).map(k => `${FIELDS[k][0]}: ${variantLabel(FIELDS[k][1].find(([id]) => id === String(day[k]))?.[1] || (k === 'alcohol_amount' ? 'Был алкоголь (старая отметка)' : day[k]))}`);
   const tags = TAG_GROUPS.find(g => g.id === group)?.tags || [];
@@ -312,19 +367,87 @@ function medsBlock(day) {
     const n = record?.amount;
     const attr = `data-id="${esc(m.id)}"`;
     const button = (label, action, disabled = false) => `<button class="chip" data-act="${action}" ${attr} ${disabled ? 'disabled' : ''}>${esc(variantLabel(label))}</button>`;
+    if (asNeeded(m)) {
+      return `<div class="medication"><div class="med-title"><b>${esc(m.name)}</b>
+        <span>${record ? esc(n)+' '+esc(m.unit) : 'По необходимости'}</span></div>
+        <div class="chips">${button(record ? 'Уточнить количество' : 'Отметить приём','med-edit')}
+        ${record ? button('Снять отметку','med-clear') : ''}</div></div>`;
+    }
     return `<div class="medication"><div class="med-title"><b>${esc(m.name)}</b><span>${n == null ? 'Не отмечено' : n === 0 ? variantLabel('Не принимала') : m.plan == null ? variantLabel('Приняла') : `${n} / ${m.plan} ${esc(m.unit)}`}</span></div>
       ${m.plan == null ? `<div class="chips">${button('Приняла','med-taken')}${button('Не принимала','med-no')}</div>` : `<div class="med-progress" role="progressbar" aria-label="${esc(m.name)}" aria-valuemin="0" aria-valuemax="${Math.max(m.plan,n || 0)}" aria-valuenow="${n || 0}"><span style="width:${Math.min(100,((n || 0)/m.plan)*100)}%"></span></div><div class="chips">${button('−','med-minus',n == null || n === 0)}${button('+','med-plus',n >= m.plan)}${n >= m.plan ? '<span class="muted small">План отмечен</span>' : button(`${isMale() ? 'Принял' : 'Приняла'} ${m.plan}`,'med-full')}${button('Не принимала','med-no')}${button('Исправить','med-edit')}</div>`}
       ${record ? button('Снять отметку','med-clear') : ''}</div>`;
   }).join('') || '<p class="muted">Нет активных препаратов. Добавь их в настройках.</p>';
 }
+const CLOCKS = {
+  sleep_bedtime: ['Легла', 23*60+30],
+  sleep_wake_time: ['Встала', 8*60+15],
+};
+function timeLabel(value) {
+  const m = (value % 1440 + 1440) % 1440;
+  return [Math.floor(m/60),m%60].map(n => String(n).padStart(2,'0')).join(':');
+}
 function sleepTimeFields(day) {
-  const minutes = sleepMinutes(day.sleep_bedtime, day.sleep_wake_time);
-  return `<div class="label">Сон прошлой ночью</div><div class="sleep-times"><label>${variantLabel('Легла')}<input type="time" data-day-time="sleep_bedtime" value="${esc(day.sleep_bedtime || '')}"></label><label>${variantLabel('Встала')}<input type="time" data-day-time="sleep_wake_time" value="${esc(day.sleep_wake_time || '')}"></label></div><p class="muted small" id="sleep-total">${minutes == null ? 'Можно указать время или выбрать длительность ниже' : `Между отметками: ${Math.floor(minutes/60)} ч ${minutes%60} мин`}</p>`;
+  const minutes = sleepMinutes(day.sleep_bedtime,day.sleep_wake_time);
+  return `<div class="label">Сон прошлой ночью</div>
+    <div class="sleep-times">${Object.entries(CLOCKS).map(([key,[title,start]]) =>
+      `<button data-act="clock" data-val="${key}" class="${day[key] ? 'filled' : ''}">
+       ${variantLabel(title)}<strong>${esc(day[key] || timeLabel(start))}</strong>
+       <small>${day[key] ? 'Изменить' : 'Выбрать'}</small></button>`).join('')}</div>
+    <p class="muted small">${minutes == null ? 'Время сохранится после нажатия «Готово»' :
+      `Между отметками · ${Math.floor(minutes/60)} ч ${minutes%60} мин`}</p>`;
 }
-function alcoholBlock(day) {
-  const selected = day.tags.includes('food_alcohol') || (day.alcohol_amount != null && day.alcohol_amount !== 'none');
-  return `<div class="label">Алкоголь</div><div class="chips">${chip({id:'food_alcohol',label:'Был алкоголь'},selected,'alcohol-toggle')}${chip({id:'none',label:'Не пила'},day.alcohol_amount === 'none','choice','data-field="alcohol_amount"')}</div>${selected ? '<div class="label">Примерно сколько · необязательно</div>'+choiceChips('alcohol_amount',FIELDS.alcohol_amount[1].filter(([id])=>['low','medium','high'].includes(id)).map(([id,label])=>({id,label})),day.alcohol_amount) : ''}`;
+
+// Одна прокрутка для часов и минут, включая переход через полночь.
+// Старое произвольное время доступно без округления до первого изменения.
+function openClock(key) {
+  const date = state.date;
+  const old = db.get(date)[key];
+  const [title,start] = CLOCKS[key];
+  const base = sleepMinutes('00:00',old) ?? start;
+  const values = Array.from({length:144},(_,i) => timeLabel(base+(i-72)*10));
+  const dialog = document.createElement('dialog');
+  dialog.className = 'clock';
+  dialog.setAttribute('aria-labelledby','clock-title');
+  dialog.innerHTML = `<div class="clock-nav"><button data-cancel>Отмена</button>
+    <b id="clock-title">${variantLabel(title)}</b><button data-done>Готово</button></div>
+    <div class="wheel-frame"><div class="wheel" tabindex="0" role="spinbutton"
+      aria-label="${variantLabel(title)}" aria-valuemin="0" aria-valuemax="${values.length-1}">
+      ${values.map((time,i) => `<div aria-hidden="true" data-index="${i}">${time}</div>`).join('')}
+    </div></div>
+    <div class="clock-nav"><button data-step="-1">−10 мин</button>
+    ${old ? '<button data-clear>Сбросить</button>' : ''}<button data-step="1">+10 мин</button></div>`;
+  document.body.append(dialog);
+  const wheel = dialog.querySelector('.wheel');
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  dialog.showModal();
+  const height = wheel.firstElementChild.offsetHeight;
+  const limit = i => Math.max(0,Math.min(values.length-1,i));
+  const index = () => limit(Math.round(wheel.scrollTop/height));
+  function sync() {
+    wheel.setAttribute('aria-valuenow',index());
+    wheel.setAttribute('aria-valuetext',values[index()]);
+  }
+  function select(i) { wheel.scrollTop = limit(i)*height; sync(); }
+  select(72);
+  wheel.addEventListener('scroll',sync,{passive:true});
+  wheel.addEventListener('keydown',e => {
+    if (!['ArrowDown','ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    select(index()+(e.key === 'ArrowDown' ? 1 : -1));
+  });
+  dialog.addEventListener('click',e => {
+    const target = e.target.dataset;
+    if ('index' in target) select(Number(target.index));
+    if ('step' in target) select(index()+Number(target.step));
+    if ('cancel' in target) dialog.close();
+    if ('clear' in target || 'done' in target) {
+      const value = 'clear' in target ? null : values[index()];
+      dialog.close();
+      enqueue(() => updateDay(d => { d[key] = value; }, true, date));
+    }
+  });
 }
+
 function renderToday() {
   const day = db.get(state.date);
   const days = db.all();
@@ -332,22 +455,36 @@ function renderToday() {
   const fc = forecast(st,today());
   const byDate = new Map(days.map(d=>[d.date,d]));
   const pos = position(state.date, st);
-  const energyKeys = ['energy_morning','energy_day','energy_evening','sleep_duration_range','sleep_quality','nap_duration_range'];
-  const workKeys = ['workload','work_satisfaction'];
-  const meds = medicationList(day,state.date).map(m => `${m.name}: ${day.medications[m.id] ? (m.plan == null ? day.medications[m.id].amount ? (isMale() ? 'принял' : 'приняла') : (isMale() ? 'не принимал' : 'не принимала') : `${day.medications[m.id].amount}/${m.plan}`) : 'не отмечено'}`).join(' · ');
+  const moodKeys = SLOTS.map(([slot]) => 'mood_'+slot);
+  const energyKeys = [...SLOTS.map(([slot]) => 'energy_'+slot),'sleep_quality','nap_duration_range'];
+  const meds = medicationList(day,state.date).filter(m => !asNeeded(m) || day.medications[m.id]).map(m => {
+    const n = day.medications[m.id]?.amount;
+    return m.name + ' · ' + (n == null ? 'нет отметки' : asNeeded(m) ? n+' '+m.unit :
+      m.plan == null ? variantLabel(n ? 'Приняла' : 'Не принимала') : n+'/'+m.plan);
+  }).join(' · ');
+  const sleepSummary = Object.entries(CLOCKS).filter(([k]) => day[k]).map(([k,[label]]) => variantLabel(label)+' '+day[k]);
+  const oldMood = day.mood_score == null ? '' : `<p class="muted small">Прежняя оценка дня · ${esc(day.mood_score)}/5</p>`;
   const pain = day.tags.includes('pain_lower_abdomen') ? `<details class="pain-details"><summary>Уточнить ${isMale() ? 'боль в животе' : 'боль внизу живота'} · необязательно</summary><label>Интенсивность (0–10)<input id="pain-intensity" type="number" min="0" max="10" inputmode="numeric" value="${esc(day.symptom_details.pain_lower_abdomen?.intensity ?? '')}" placeholder="Не отмечено"></label><div class="label">Локализация</div><div class="chips">${[['left','Слева'],['right','Справа'],['center','По центру'],['other','Другая']].map(([id,label]) => chip({id,label},day.symptom_details.pain_lower_abdomen?.location === id,'pain-location')).join('')}</div></details>` : '';
   const unknown = day.tags.filter(id => !ALL_TAGS.some(t => t.id === id));
   view.innerHTML = `${topBar()}${weekStrip(st,fc,byDate)}<p class="cycle-subtitle">${isMale() ? 'Дневник самочувствия' : pos ? `${pos.dayN}-й день цикла` : 'День цикла пока неизвестен'}</p>${isMale() || settings().cycle_placement === 'inside' ? '' : `<div class="compact-cycle">${hero(st,day)}</div>`}
     ${accordion('medications','Препараты',meds || 'Не заполнено',medsBlock(day),'tone-2')}
-    ${accordion('mood','Настроение',groupSummary('mood',day,['mood_score']),field('mood_score',day)+'<div class="label">Эмоции и поведение</div>'+tagChips('mood',day),'tone-3')}
-    ${accordion('energy','Энергия и сон',[groupSummary('energy',day,energyKeys),day.sleep_bedtime ? `${variantLabel('Легла')}: ${day.sleep_bedtime}` : '',day.sleep_wake_time ? `${variantLabel('Встала')}: ${day.sleep_wake_time}` : ''].filter(Boolean).join(' · '),['energy_morning','energy_day','energy_evening'].map(k => field(k,day)).join('')+sleepTimeFields(day)+['sleep_duration_range','sleep_quality'].map(k => field(k,day)).join('')+'<div class="label">Особенности сна и энергии</div>'+tagChips('energy',day)+field('nap_duration_range',day))}
-    ${accordion('work','Работа и нагрузка',groupSummary('work',day,workKeys),workKeys.map(k => field(k,day)).join('')+'<div class="label">Особенности дня</div>'+tagChips('work',day),'tone-3')}
+    ${accordion('mood','Настроение',groupSummary('mood',day,[...moodKeys,'mood_score']),
+      scale('mood',day)+oldMood+tagChips('mood',day),'tone-3')}
+    ${accordion('energy','Энергия и сон',[...sleepSummary,groupSummary('energy',day,energyKeys)].filter(s => !sleepSummary.length || s !== 'Не заполнено').join(' · '),
+      scale('energy',day)+sleepTimeFields(day)+field('sleep_quality',day)+tagChips('energy',day)+
+      (day.tags.includes('c_spala_dnem') || day.nap_duration_range ? field('nap_duration_range',day) : ''))}
+    ${accordion('work','Работа и нагрузка',groupSummary('work',day,WORK_FIELDS),workBlock(day),'tone-3')}
     ${accordion('body','Цикл и симптомы',[!isMale() && day.period ? `Месячные: ${day.period_auto ? 'авто · ' : ''}${labelOf([...PERIOD_FLOW,{id:'normal',label:'идут'},{id:'unknown',label:'интенсивность неизвестна'},{id:'spotting',label:'мажущие'}],day.period)}` : '',groupSummary('body',day)].filter(Boolean).join(' · '),(!isMale() && settings().cycle_placement === 'inside' ? `<div class="compact-cycle">${hero(st,day)}</div>` : '')+(isMale() ? '' : periodCard(day))+'<h3>Физическое самочувствие</h3>'+tagChips('body',day)+pain)}
     ${accordion('sex','Секс и желание',[day.libido ? labelOf(LIBIDO,day.libido) : '',groupSummary('sex',day)].filter(Boolean).join(' · '),'<div class="label">Желание</div>'+choiceChips('libido',LIBIDO,day.libido)+'<div class="label">Активность</div>'+tagChips('sex',day),'tone-1')}
-    ${accordion('food','Питание',[day.appetite ? labelOf(APPETITE,day.appetite) : '',day.food_amount ? labelOf(FOOD_AMOUNT,day.food_amount) : '',groupSummary('food',day,['alcohol_amount'])].filter(Boolean).join(' · '),'<div class="label">Аппетит</div>'+choiceChips('appetite',APPETITE,day.appetite)+'<div class="label">Количество еды</div>'+choiceChips('food_amount',FOOD_AMOUNT,day.food_amount)+'<div class="label">Было сегодня</div>'+tagChips('food',day)+alcoholBlock(day)+ (settings().show_water ? `<div class="water">Вода, стаканы <button class="round" data-act="water" data-val="-1">−</button><b>${day.water}</b><button class="round" data-act="water" data-val="1">+</button></div>` : ''),'tone-3')}
+    ${accordion('food','Питание',[day.appetite ? labelOf(APPETITE,day.appetite) : '',day.food_amount ? labelOf(FOOD_AMOUNT,day.food_amount) : '',groupSummary('food',day,['alcohol_amount'])].filter(Boolean).join(' · '),foodBlock(day),'tone-3')}
     ${accordion('activity','Активность',day.workouts.length ? day.workouts.map(w => `${labelOf(WORKOUT_TYPES,w.type)} · ${w.minutes} мин`).join(' · ') : 'Не заполнено',workoutsBlock(day))}
     ${accordion('rest','Отдых и события',groupSummary('rest',day,['recovery']),tagChips('rest',day)+field('recovery',day),'tone-3')}
     ${accordion('note','Заметка дня',day.note || 'Добавить запись',`<textarea id="note" rows="4" placeholder="Необязательно">${esc(day.note)}</textarea>${unknown.length ? `<p class="muted small">Теги из старых категорий (сохранены):</p><div class="chips">${unknown.map(id => chip({id,label:TAG_LABEL[id] || id},true,'tag')).join('')}</div>` : ''}`)} `;
+  for (const topic of view.querySelectorAll('details[data-topic]')) {
+    topic.addEventListener('toggle', () => {
+      if (topic.isConnected) state.openTopics.set(topic.dataset.topic,topic.open);
+    });
+  }
   setupWeekStrip(st,fc,byDate);
   for (const id of sectionOrder()) view.append(view.querySelector(`[data-section="${id}"]`));
   view.querySelectorAll('details[data-section]').forEach(el => {
@@ -439,17 +576,27 @@ const actions = {
     d.tags = d.tags.includes(id) ? d.tags.filter((t) => t !== id) : [...d.tags, id];
 
   }),
-  'alcohol-toggle': () => updateDay(d => {
-    const on = d.tags.includes('food_alcohol') || (d.alcohol_amount != null && d.alcohol_amount !== 'none');
-    d.tags = on ? d.tags.filter(t=>t!=='food_alcohol') : [...d.tags.filter(t=>t!=='food_alcohol'),'food_alcohol'];
-    d.alcohol_amount = null;
+  clock: el => openClock(el.dataset.val),
+  'fill-normal': el => updateDay(d => {
+    const keys = SLOTS.map(([slot]) => el.dataset.val+'_'+slot);
+    if (keys.some(k => d[k] && d[k] !== 'normal') && !confirm('Заменить оценки за весь день на обычные?')) return;
+    for (const k of keys) d[k] = 'normal';
+  }),
+  'day-off': () => updateDay(d => {
+    if (d.workload === 'none') { d.workload = null; return; }
+    const workIds = TAG_GROUPS.find(g => g.id === 'work').tags.map(t => t.id);
+    if ((WORK_FIELDS.some(k => d[k]) || d.tags.some(id => workIds.includes(id))) &&
+        !confirm('Убрать рабочие оценки и теги за этот день?')) return;
+    for (const k of WORK_FIELDS) d[k] = null;
+    d.tags = d.tags.filter(id => !workIds.includes(id));
+    d.workload = 'none';
   }),
   choice: (el) => updateDay((d) => {
     const { field, val } = el.dataset;
     d[field] = d[field] === val ? null : val;
     if (field === 'alcohol_amount') {
       d.tags = d.tags.filter(t => t !== 'food_alcohol');
-      if (val !== 'none') d.tags.push('food_alcohol');
+      if (d[field] && d[field] !== 'none') d.tags.push('food_alcohol');
     }
   }),
   'toggle-period': () => (isFlow(db.get(state.date)) ? periodOff(state.date) : periodOn(state.date)),
@@ -460,7 +607,6 @@ const actions = {
     d.period_auto = false;
   }),
   'go-settings': () => setTab('settings'),
-  water: (el) => updateDay((d) => (d.water = Math.max(0, d.water + Number(el.dataset.val)))),
   'w-open': () => { state.workoutForm = { type: 'strength', minutes: 45, intensity: 3, feel: 'ok' }; render(); },
   'w-cancel': () => { state.workoutForm = null; render(); },
   'w-min': (el) => { state.workoutForm.minutes = Number(el.dataset.val); render(); },
@@ -508,7 +654,11 @@ const actions = {
   'section-up': el => changeSectionOrder(el.dataset.val,-1),
   'section-down': el => changeSectionOrder(el.dataset.val,1),
   'refresh-app': async () => { await navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); },
-  'water-toggle': () => { setSettings({show_water:!settings().show_water}); render(); },
+  'med-mode': el => {
+    setSettings({ medications: settings().medications.map(m => m.id === el.dataset.id
+      ? {...m,mode:asNeeded(m) ? 'regular' : 'as_needed',user_configured:true} : m) });
+    render();
+  },
   'med-add': () => editMedication(),
   'med-config': el => editMedication(el.dataset.id),
   'med-archive': el => { setSettings({ medications: settings().medications.map(m => m.id === el.dataset.id ? {...m,archived:!m.archived} : m) }); render(); },
@@ -551,15 +701,16 @@ function editMedication(id) {
   const meds = settings().medications;
   const m = meds.find(m => m.id === id) || {id:crypto.randomUUID(),name:'',plan:null,unit:''};
   const name = prompt('Название препарата',m.name); if (!name?.trim()) return;
-  const raw = prompt('План на день. Оставь пустым для отметки факта приёма',m.plan ?? ''); if (raw === null) return;
+  const optional = asNeeded({...m,name:name.trim()});
+  const raw = optional ? String(m.plan ?? '') : prompt('План на день. Оставь пустым для отметки факта приёма',m.plan ?? ''); if (raw === null) return;
   const plan = raw.trim() === '' ? null : Number(raw);
   if (plan != null && (!Number.isFinite(plan) || plan <= 0)) return toast('План должен быть больше нуля');
-  const unit = plan == null ? '' : prompt('Единица измерения',m.unit || 'табл.'); if (unit === null) return;
+  const unit = plan == null && !optional ? '' : prompt('Единица измерения',m.unit || 'табл.'); if (unit === null) return;
   const start = prompt('Начало курса (ГГГГ-ММ-ДД), можно оставить пустым',m.start || ''); if (start === null) return;
   const end = prompt('Конец курса (ГГГГ-ММ-ДД), можно оставить пустым',m.end || ''); if (end === null) return;
   const validDate = d => !d || (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d);
   if (!validDate(start) || !validDate(end) || (start && end && end < start)) return toast('Проверь даты курса');
-  const updated = {...m,name:name.trim(),plan,unit,start,end,user_configured:true};
+  const updated = {...m,name:name.trim(),plan,unit,start,end,mode:optional ? 'as_needed' : 'regular',user_configured:true};
   setSettings({medications:[...meds.filter(x => x.id !== m.id),updated]}); render();
 }
 function changeSectionOrder(id, direction) {
@@ -568,14 +719,22 @@ function changeSectionOrder(id, direction) {
   [order[index],order[next]] = [order[next],order[index]];
   setSettings({section_order:order}); render();
 }
+function fieldSettings() {
+  const hidden = settings().hidden_fields || [];
+  const keys = ['sleep_quality','nap_duration_range',...WORK_FIELDS,'recovery','alcohol_amount'];
+  return `<details class="settings-details"><summary>Поля дневника</summary>
+    <p class="muted small">Убери галочку, чтобы скрыть вопрос. Прежние ответы останутся видны в дни с отметками.</p>
+    ${keys.map(k => `<label class="field-visibility"><input type="checkbox" data-show-field="${k}" ${hidden.includes(k) ? '' : 'checked'}>${FIELDS[k][0]}</label>`).join('')}
+  </details>`;
+}
 function displaySettings() {
   const order = sectionOrder();
   return `<section class="card"><h2>Главный экран</h2><div class="label">Вариант дневника</div><div class="chips">${chip({id:'female',label:'Женский'},!isMale(),'variant')}${chip({id:'male',label:'Мужской'},isMale(),'variant')}</div>${isMale() ? '<p class="muted small">Цикл скрыт. Исторические записи сохраняются.</p>' : ''}<div class="cycle-options" ${isMale() ? 'hidden' : ''}><div class="label">Расположение круга</div><div class="chips">${chip({id:'top',label:'Круг сверху'},settings().cycle_placement !== 'inside','cycle-placement')}${chip({id:'inside',label:'Круг внутри «Цикл и симптомы»'},settings().cycle_placement === 'inside','cycle-placement')}</div></div>
     <details class="settings-details" id="section-order" ${state.sectionOrderOpen ? 'open' : ''}><summary>Порядок секций</summary><ul class="list">${order.map((id,i) => `<li class="row"><span>${variantLabel(SECTIONS.find(([key]) => key === id)[1])}</span><div class="tag-tools"><button class="icon-btn small" data-act="section-up" data-val="${id}" ${i===0?'disabled':''} aria-label="${variantLabel(SECTIONS.find(([key]) => key === id)[1])} выше">↑</button><button class="icon-btn small" data-act="section-down" data-val="${id}" ${i===order.length-1?'disabled':''} aria-label="${variantLabel(SECTIONS.find(([key]) => key === id)[1])} ниже">↓</button></div></li>`).join('')}</ul><button class="btn ghost" data-act="section-reset">Порядок по умолчанию</button></details>
-    <button class="chip" data-act="water-toggle">Вода: ${settings().show_water ? 'включена' : 'скрыта'}</button><p class="muted small">Порядок и раскрытие карточек сохраняются и входят в JSON-бэкап.</p></section>`;
+    ${fieldSettings()}<p class="muted small">Порядок и раскрытие карточек сохраняются и входят в JSON-бэкап.</p></section>`;
 }
 function medicationSettings() {
-  return `<section class="card tone-2"><h2>Препараты</h2><p class="muted small">План — твоя настройка для учёта. Приложение не назначает дозировки. Изменения плана не меняют сохранённые приёмы.</p>${configuredMedications().map(m => `<div class="medication"><b>${esc(m.name)}</b><p class="muted small">${m.plan == null ? 'Факт приёма' : `${m.plan} ${esc(m.unit)} в день`}${m.archived ? ' · в архиве' : ''}${m.start ? ` · с ${esc(m.start)}` : ''}${m.end ? ` · до ${esc(m.end)}` : ''}</p><div class="chips"><button class="chip" data-act="med-config" data-id="${esc(m.id)}">Изменить</button><button class="chip" data-act="med-archive" data-id="${esc(m.id)}">${m.archived ? 'Вернуть' : 'В архив'}</button></div></div>`).join('')}<button class="btn" data-act="med-add">Добавить препарат</button></section>`;
+  return `<section class="card tone-2"><h2>Препараты</h2><p class="muted small">План — твоя настройка для учёта. Приложение не назначает дозировки. Изменения плана не меняют сохранённые приёмы.</p>${configuredMedications().map(m => `<div class="medication"><b>${esc(m.name)}</b><p class="muted small">${asNeeded(m) ? 'По необходимости' : m.plan == null ? 'Факт приёма' : `${m.plan} ${esc(m.unit)} в день`}${m.archived ? ' · в архиве' : ''}${m.start ? ` · с ${esc(m.start)}` : ''}${m.end ? ` · до ${esc(m.end)}` : ''}</p><div class="chips"><button class="chip" data-act="med-mode" data-id="${esc(m.id)}">${asNeeded(m) ? 'Сделать регулярным' : 'По необходимости'}</button><button class="chip" data-act="med-config" data-id="${esc(m.id)}">Изменить</button><button class="chip" data-act="med-archive" data-id="${esc(m.id)}">${m.archived ? 'Вернуть' : 'В архив'}</button></div></div>`).join('')}<button class="btn" data-act="med-add">Добавить препарат</button></section>`;
 }
 
 // ---------- Календарь ----------
@@ -908,20 +1067,11 @@ function enqueue(fn) {
   return saving;
 }
 view.addEventListener('change', e => {
-  if (e.target.dataset.dayTime) {
-    const key = e.target.dataset.dayTime;
-    const value = e.target.value || null;
-    const date = state.date;
-    enqueue(async () => {
-      await updateDay(d => { d[key] = value; },false,date);
-      if (state.date !== date) return;
-      const d = db.get(date);
-      const minutes = sleepMinutes(d.sleep_bedtime,d.sleep_wake_time);
-      const output = document.getElementById('sleep-total');
-      if (output) output.textContent = minutes == null ? 'Можно указать время или выбрать длительность ниже' : `Между отметками: ${Math.floor(minutes/60)} ч ${minutes%60} мин`;
-      const summary = view.querySelector('[data-section="energy"] .section-summary');
-      if (summary) summary.textContent = [groupSummary('energy',d,['energy_morning','energy_day','energy_evening','sleep_duration_range','sleep_quality','nap_duration_range']),d.sleep_bedtime ? `${variantLabel('Легла')}: ${d.sleep_bedtime}` : '',d.sleep_wake_time ? `${variantLabel('Встала')}: ${d.sleep_wake_time}` : ''].filter(Boolean).join(' · ');
-    });
+  if (e.target.dataset.showField) {
+    const hidden = new Set(settings().hidden_fields || []);
+    const key = e.target.dataset.showField;
+    if (e.target.checked) hidden.delete(key); else hidden.add(key);
+    setSettings({hidden_fields:[...hidden]});
   }
   if (e.target.id === 'tag-filter') {
     readCustomForm(); state.tagFilter=e.target.value;
