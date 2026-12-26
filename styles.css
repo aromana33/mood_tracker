@@ -641,7 +641,7 @@ main.day-view {
 #panel-morning .scale-title { min-height: 30px; margin-top: 6px; }
 #panel-morning .section-body > .chips { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
 #panel-morning .section-body > .chips:has([data-field="sleep_quality"]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
-#panel-morning .section-body > .chips .chip { padding: 7px 3px; }
+#panel-morning .section-body > .chips .chip { justify-content: center; padding: 7px 4px; }
 #panel-morning .section-body > .chip { margin: 12px 0; }
 .sleep-times + p { font-size: 12px; margin: 5px 0 0; text-align: center; }
 .note-label { display: block; font-size: 15px; font-weight: 600; margin: 14px 0 7px; }
@@ -654,6 +654,15 @@ main.day-view {
 .quick-note > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .quick-note button { min-height: 44px; }
 .quick-note textarea { display: block; max-height: 40dvh; }
+/* На телефоне сокращаем отступы между вопросами, сохраняя размер кнопок. */
+@media (max-height: 880px) {
+  #panel-morning .section-body { padding-block: 10px; }
+  #panel-morning .scale-title { min-height: 24px; margin-top: 5px; }
+  #panel-morning .label { margin: 8px 0 4px; }
+  #panel-morning .sleep-times button { padding-block: 6px; }
+  #panel-summary .section-body { padding-block: 8px; }
+  #panel-summary .note-label { margin: 10px 0 4px; }
+}
 @media (max-width: 370px) {
   .day-page { padding-inline: 8px; }
   .date-caption .top-title { font-size: 19px; }
