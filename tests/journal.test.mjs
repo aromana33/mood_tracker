@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {today} from '../js/dates.js';
-import {emptyDay, ALL_TAGS, TOPICS} from '../js/schema.js';
-import {sleepMinutes, SLOTS, FIELDS, asNeeded} from '../js/journal.js';
+import {emptyDay, ALL_TAGS, TOPICS, TAG_GROUPS} from '../js/schema.js';
+import {sleepMinutes, SLOTS, FIELDS, asNeeded, startSection, sectionOrder, markedSections, fillMissing} from '../js/journal.js';
 import {daysCSV, parseImport} from '../js/export.js';
 
 const row = patch => {
@@ -112,4 +112,38 @@ test('Время вдвоём и тревожность можно считат�
   assert.equal(data.couple_time_any,'1');
   assert.equal(data.anxiety_any,'1');
   assert.equal(row({tags:['couple_time']}).home_together,'0');
+});
+
+test('Утро до 13 часов, итоги после и при просмотре истории', () => {
+  const date = '2025-01-02';
+  assert.equal(startSection(date,date,12),'morning');
+  assert.equal(startSection(date,date,13),'summary');
+  assert.equal(startSection('2025-01-01',date,8),'summary');
+});
+
+test('Порядок вкладок учитывает старые имена, пропуски и повторы', () => {
+  const order = sectionOrder([]);
+  assert.deepEqual(order,['morning','summary','work','mood','rest','body','food','medications','sex','activity']);
+  const custom = sectionOrder(['rest','note','energy','rest','morning','unknown']);
+  assert.deepEqual(custom.slice(0,3),['rest','summary','morning']);
+  assert.deepEqual(custom.slice().sort(),order.slice().sort());
+});
+
+test('Заполнение пропусков в итогах сохраняет утро и исправленные оценки', () => {
+  const d = {...emptyDay(today()), mood_morning:'high', energy_morning:'very_low', energy_day:'high'};
+  fillMissing(d,'mood');
+  assert.deepEqual(SLOTS.map(([s]) => d['mood_'+s]),['high','normal','normal']);
+  assert.equal(d.energy_evening,null);
+  fillMissing(d,'energy');
+  assert.deepEqual(SLOTS.map(([s]) => d['energy_'+s]),['very_low','high','normal']);
+});
+
+test('Точки разделяют утренние ответы, вечерние записи и пустые вкладки', () => {
+  const marks = patch => [...markedSections({...emptyDay(today()),...patch},TAG_GROUPS,TOPICS.energy)].sort();
+  assert.deepEqual(marks({}),[]);
+  assert.deepEqual(marks({mood_morning:'normal',work_outlook:'interest'}),['morning']);
+  assert.deepEqual(marks({tags:['dream_work','hard_waking']}),['morning']);
+  assert.deepEqual(marks({tags:['mental_fatigue','home_together']}),['rest','summary']);
+  assert.deepEqual(marks({note:'Текст',workload:'none',period_auto:true,period:'normal'}),['summary','work']);
+  assert.deepEqual(marks({tags:['right_shoulder_pain','calm'],energy_day:'high'}),['body','mood','summary']);
 });

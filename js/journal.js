@@ -22,11 +22,57 @@ export const FIELDS = {
   recovery: ['Восстановление', [['none','Не успела отдохнуть'],['some','Немного отдохнула'],['good','Хорошо отдохнула'],['full','Полностью восстановилась']]],
   alcohol_amount: ['Алкоголь', [['none','Не пила'],['low','Мало'],['medium','Средне'],['high','Много'],['unknown','Был алкоголь']]],
 };
-export const SECTIONS = [['mood','Настроение'],['energy','Энергия и сон'],['work','Работа и нагрузка'],['body','Цикл и симптомы'],['sex','Секс и желание'],['medications','Препараты'],['food','Питание'],['activity','Активность'],['rest','Отдых и события'],['note','Заметка дня']];
-export function sectionOrder() {
-  const saved = settings().section_order || [];
-  return [...new Set([...saved,...SECTIONS.map(([id]) => id)])].filter(id => SECTIONS.some(([key]) => key === id));
+export const SECTIONS = [
+  ['morning','Утро'], ['summary','Итоги'], ['work','Работа'], ['mood','Эмоции'],
+  ['rest','Отдых'], ['body','Тело'], ['food','Питание'], ['medications','Препараты'],
+  ['sex','Близость'], ['activity','Спорт'],
+];
+
+export function sectionOrder(saved = settings().section_order) {
+  const ids = SECTIONS.map(([id]) => id);
+  const old = {energy:'morning',note:'summary'};
+  const order = Array.isArray(saved) ? saved.map(id => old[id] ?? id) : [];
+  return [...new Set([...order,...ids])].filter(id => ids.includes(id));
 }
+
+export function startSection(date, localToday, hour) {
+  return date === localToday && hour < 13 ? 'morning' : 'summary';
+}
+
+export function morningTags(energyTopics) {
+  return new Set([...energyTopics.slice(1).flatMap(([,ids]) => ids.split(' ')),
+    'hard_waking','c_pozdno_legla_vchera','c_rano_vstala_segodnya','c_dolgo_spala_utrom','no_energy_morning']);
+}
+
+// Точка означает, что есть хотя бы одна отметка в этом разделе.
+// Утренние оценки выводятся в итогах, но сами по себе не отмечают их как заполненные.
+export function markedSections(day, groups, energyTopics) {
+  const marked = new Set();
+  const nightTags = morningTags(energyTopics);
+  for (const {id,tags} of groups) {
+    for (const tag of tags) {
+      if (!day.tags.includes(tag.id)) continue;
+      marked.add(id === 'energy' ? (nightTags.has(tag.id) ? 'morning' : 'summary') : id);
+    }
+  }
+  if (day.sleep_bedtime || day.sleep_wake_time || day.sleep_quality || day.sleep_duration_range ||
+      day.mood_morning || day.energy_morning || day.work_outlook) marked.add('morning');
+  if (day.mood_day || day.mood_evening || day.energy_day || day.energy_evening ||
+      day.mood_score || day.note?.trim() || day.nap_duration_range) marked.add('summary');
+  if (WORK_FIELDS.some(k => k !== 'work_outlook' && day[k])) marked.add('work');
+  if (day.recovery) marked.add('rest');
+  if (day.period && !day.period_auto) marked.add('body');
+  if (day.appetite || day.food_amount || day.alcohol_amount || day.water) marked.add('food');
+  if (day.libido) marked.add('sex');
+  if (day.workouts.length) marked.add('activity');
+  if (Object.keys(day.medications || {}).length) marked.add('medications');
+  return marked;
+}
+
+export function fillMissing(day, group) {
+  for (const [slot] of SLOTS) day[group+'_'+slot] ??= 'normal';
+}
+
 export const DEFAULT_MEDICATIONS = [
   { id: 'iron', name: 'Железо', unit: 'табл.', plan: 2 },
   { id: 'magne_b6', name: 'Магне B6', unit: 'табл.', plan: 2 },

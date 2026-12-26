@@ -424,19 +424,9 @@ textarea:focus, input:focus { outline: 2px solid var(--on); outline-offset: -2px
 .emoji-pick button { width: 38px; height: 38px; border-radius: 10px; font-size: 20px; background: var(--chip-bg, var(--bg)); }
 .custom-list { margin-top: 12px; }
 
-/* Ежедневный дневник: компактные сворачиваемые карточки. */
-.cycle-subtitle { margin: -4px 4px 18px; color: var(--accent); font-size: 15px; }
+/* Дневник */
 .diary-section { padding: 0; overflow: hidden; background: var(--card); }
-.diary-section > summary { display: flex; align-items: center; gap: 14px; padding: 19px 17px; cursor: pointer; list-style: none; min-height: 88px; }
-.diary-section > summary::-webkit-details-marker { display: none; }
-.section-icon { color: var(--tone-ink, var(--accent)); flex: 0 0 27px; height: 27px; }
-.section-icon svg { width: 27px; height: 27px; }
-.section-heading { display: grid; gap: 4px; min-width: 0; flex: 1; }
-.section-title { font-size: 18px; font-weight: 600; }
-.section-summary { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chevron { color: var(--muted); font-size: 23px; transition: transform .15s; }
-.diary-section[open] > summary .chevron { transform: rotate(180deg); }
-.section-body { padding: 0 17px 20px; }
+.section-body { padding: 14px; }
 .section-body > .label:first-child { margin-top: 0; }
 .section-body .card { padding: 0; margin: 0 0 16px; background: none; box-shadow: none; }
 .section-body .hero { margin: 16px 0; }
@@ -463,7 +453,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 .diary-section.tone-1 { --tone: var(--t1); --tone-ink: var(--t1-ink); }
 .diary-section.tone-2 { --tone: var(--t2); --tone-ink: var(--t2-ink); }
 .diary-section.tone-3 { --tone: var(--t3); --tone-ink: var(--t3-ink); }
-@media (max-width: 380px) { .diary-section > summary { padding: 16px 13px; gap: 10px; } .section-body { padding: 0 13px 18px; } }
+@media (max-width: 380px) { .section-body { padding: 12px; } }
 .top-title { font-size: clamp(22px, 5.7vw, 28px); }
 .diary-section .chip.on { color: var(--text); background: color-mix(in srgb,var(--tone) 40%,var(--card)); box-shadow: inset 0 0 0 1.5px var(--tone); }
 .sleep-times { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
@@ -503,8 +493,8 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 [hidden] { display: none !important; }
 
 /* Календарь всегда над дневником; недели листаются горизонтальным свайпом. */
-.day-picker { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); padding: 8px 0 4px; margin: 0 0 14px; border-bottom: 1px solid color-mix(in srgb,var(--text) 9%,transparent); }
-.day-picker-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px 12px; font-size: 13px; color: var(--muted); }
+.day-picker { margin: 0 8px; flex: none; }
+.day-picker-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 6px; font-size: 13px; color: var(--muted); }
 .week-carousel { display: grid; grid-template-columns: 20px minmax(0,1fr) 20px; align-items: center; }
 .week-scroll { display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .week-scroll::-webkit-scrollbar { display: none; }
@@ -514,7 +504,6 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 .week-page .num { width: min(36px,100%); }
 .week-page .wd.selected .num { box-shadow: inset 0 0 0 2px var(--accent); }
 .week-carousel .wk-nav { width: 20px; height: 70px; margin: 0; font-size: 28px; }
-.day-picker + .cycle-subtitle { margin-top: 0; }
 
 /* Сравнимые шкалы для трёх частей дня */
 .ratings { --count: 3; display: grid; gap: 6px; }
@@ -533,8 +522,7 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
   background: color-mix(in srgb,var(--tone) 27%,var(--card));
   box-shadow: inset 0 0 0 2px var(--tone); font-weight: 650;
 }
-.quick-fill { display: flex; justify-content: flex-end; }
-.quick-fill button, .clock-nav button { color: var(--accent); min-height: 44px; font-size: 14px; font-weight: 550; }
+.clock-nav button { color: var(--accent); min-height: 44px; font-size: 14px; font-weight: 550; }
 .topic { border-top: 1px solid color-mix(in srgb,var(--text) 10%,transparent); }
 .chips + .topic, .food-flags + .chips { margin-top: 12px; }
 .topic > summary {
@@ -548,10 +536,11 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 .topic .chips { padding-bottom: 14px; }
 .diary-section .chip { max-width: 100%; overflow-wrap: anywhere; min-height: 41px; }
 .sleep-times button {
-  display: grid; gap: 3px; border-radius: 16px; background: var(--soft); padding: 12px 4px;
+  display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 1px 5px;
+  border-radius: 14px; background: var(--bg); padding: 8px 5px;
   font-size: 14px; text-align: center;
 }
-.sleep-times strong { font-size: 24px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.sleep-times strong { grid-area: 1 / 2 / 3; font-size: clamp(18px,5.4vw,23px); font-weight: 550; font-variant-numeric: tabular-nums; }
 .sleep-times small { color: var(--accent); font-size: 13px; }
 .sleep-times button:not(.filled) strong { color: var(--muted); }
 .clock {
@@ -597,3 +586,83 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 .history-scroll small { display: block; font-size: 13px; margin-top: 3px; color: color-mix(in srgb,var(--text) 45%,var(--muted)); overflow-wrap: anywhere; }
 .history-actions { padding-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .history-actions .btn { width: auto; padding: 12px 16px; }
+
+/* Верхняя часть остаётся на месте. Вкладки и недели листаются независимо. */
+main.day-view {
+  display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+  padding: calc(env(safe-area-inset-top,0px) + 4px) 0 calc(env(safe-area-inset-bottom,0px) + 64px);
+  overflow: hidden;
+}
+.day-view .top { flex: none; padding: 0 14px 2px; gap: 8px; }
+.date-caption { flex: 1; }
+.date-caption .small { font-size: 13px; }
+.day-view .icon-btn { flex-shrink: 0; }
+.day-picker-heading button { min-height: 28px; }
+.day-view .wd-name { margin-bottom: 7px; }
+.diary-tabs, .diary-pages {
+  display: flex; overflow-x: auto; overflow-y: hidden;
+  overscroll-behavior-x: contain; scrollbar-width: none;
+}
+.diary-tabs::-webkit-scrollbar, .diary-pages::-webkit-scrollbar { display: none; }
+.diary-tabs { position: relative; flex: none; padding: 0 10px; gap: 2px; }
+.diary-tabs button {
+  position: relative; white-space: nowrap; flex: none; min-height: 44px;
+  font-size: 15px; font-weight: 550; padding: 0 12px;
+  color: color-mix(in srgb,var(--text) 30%,var(--muted)); outline-offset: -2px;
+}
+.diary-tabs [aria-selected=true] { color: var(--text); font-weight: 700; }
+.diary-tabs [aria-selected=true]::before {
+  content: ""; position: absolute; inset: auto 8px 2px; height: 3px;
+  border-radius: 4px; background: var(--accent);
+}
+.note-trigger { position: relative; }
+.diary-tabs .marked::after, .note-trigger.marked::after {
+  content: ""; width: 6px; height: 6px; position: absolute; top: 10px; right: 3px;
+  border-radius: 50%; background: var(--accent);
+}
+.note-trigger.marked::after { top: 4px; right: 4px; }
+.diary-pages { flex: 1 1 0; min-height: 0; scroll-snap-type: x mandatory; }
+.day-page {
+  flex: 0 0 100%; min-width: 0; height: 100%; padding: 6px 12px 0;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+  scroll-snap-align: start; scroll-snap-stop: always;
+}
+.day-page .label { margin: 12px 0 6px; }
+.day-page .topic:first-child { border-top: 0; }
+.day-page .topic:first-child > summary { margin-top: -6px; }
+.day-page .rating-row button { background: color-mix(in srgb,var(--text) 6%,var(--card)); }
+.day-page .rating-row button[aria-pressed=true] { background: color-mix(in srgb,var(--tone) 28%,var(--card)); }
+.day-page .ratings { gap: 4px; }
+.scale-title {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 5px; font-size: 16px; min-height: 38px;
+}
+.scale-title button { font-size: 13px; font-weight: 550; color: var(--accent); min-height: 38px; }
+#panel-morning .scale-title { min-height: 30px; margin-top: 6px; }
+#panel-morning .section-body > .chips { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+#panel-morning .section-body > .chips:has([data-field="sleep_quality"]) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+#panel-morning .section-body > .chips .chip { padding: 7px 3px; }
+#panel-morning .section-body > .chip { margin: 12px 0; }
+.sleep-times + p { font-size: 12px; margin: 5px 0 0; text-align: center; }
+.note-label { display: block; font-size: 15px; font-weight: 600; margin: 14px 0 7px; }
+#note { display: block; margin-bottom: 12px; }
+.quick-note {
+  width: min(92vw,460px); margin: auto; padding: 12px 16px 16px; border: 0;
+  border-radius: 20px; color: var(--text); background: var(--card); --on: var(--accent);
+}
+.quick-note::backdrop { background: rgb(0 0 0 / 40%); }
+.quick-note > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-note button { min-height: 44px; }
+.quick-note textarea { display: block; max-height: 40dvh; }
+@media (max-width: 370px) {
+  .day-page { padding-inline: 8px; }
+  .date-caption .top-title { font-size: 19px; }
+  .date-caption .small { font-size: 11px; }
+  .scale-title button { font-size: 12px; }
+  .sleep-times { gap: 6px; }
+  .sleep-times small { font-size: 11px; }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .day-view .day-picker { display: none; }
+  .date-caption .small { display: none; }
+}
